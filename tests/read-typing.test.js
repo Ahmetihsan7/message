@@ -57,7 +57,7 @@ function createApp() {
   TestUrl.createObjectURL = () => "blob:test";
   TestUrl.revokeObjectURL = () => {};
   const context = vm.createContext({
-    window, document, navigator: {}, console, URL: TestUrl, Blob, Intl, setTimeout, clearTimeout,
+    window, document, navigator: {}, console, URL: TestUrl, Blob, Intl, atob, setTimeout, clearTimeout,
     crypto: { randomUUID: () => "test-file" }
   });
   const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8")
@@ -66,7 +66,8 @@ function createApp() {
     state, views, isReadByAll, addReadReceipt, queueReadReceipt,
     flushReadReceipts, noteTyping, stopTyping, applyAppearance,
     setAttachment, clearAttachment, sendMessage, startRecording, addMediaToBubble,
-    addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply
+    addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply,
+    enableNotifications, disableNotifications
   };`, context);
   return { ...context.testApi, document, element, context };
 }
@@ -300,6 +301,102 @@ test("reaction errors preserve the existing reaction and are displayed", async (
   await app.setReaction("m1", "❤️");
   assert.equal(app.state.reactions.get("m1").get("sender"), "👍");
   assert.match(app.element("#chat-error").textContent, /network error/);
+});
+
+test("enabling notifications registers only the current device and disabling removes it", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.context.window.isSecureContext = true;
+  app.context.window.PushManager = function () {};
+  app.context.window.Notification = { permission: "granted", requestPermission: async () => "granted" };
+  let subscription = null;
+  let saved;
+  let removed;
+  const device = {
+    endpoint: "https://fcm.googleapis.com/fcm/send/device",
+    toJSON() { return { endpoint: this.endpoint, keys: { p256dh: "public", auth: "auth" } }; },
+    async unsubscribe() { subscription = null; return true; }
+  };
+  app.context.navigator.serviceWorker = { ready: Promise.resolve({ pushManager: {
+    async getSubscription() { return subscription; },
+    async subscribe(options) {
+      assert.equal(options.userVisibleOnly, true);
+      assert.deepEqual(Array.from(options.applicationServerKey), [1, 2, 3]);
+      subscription = device;
+      return device;
+    }
+  } }) };
+  app.state.client.functions = { invoke: async () => ({ data: { publicKey: "AQID" }, error: null }) };
+  app.state.client.from = () => ({
+    async upsert(row) { saved = row; return { error: null }; },
+    delete() { return { async eq(column, value) { removed = { column, value }; return { error: null }; } }; }
+  });
+  await app.enableNotifications();
+  assert.equal(saved.user_id, "sender");
+  assert.equal(saved.endpoint, device.endpoint);
+  await app.disableNotifications();
+  assert.equal(removed.column, "endpoint");
+  assert.equal(removed.value, device.endpoint);
+  assert.equal(subscription, null);
+});
+
+test("notification permission denial does not create a subscription", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.context.window.isSecureContext = true;
+  app.context.window.PushManager = function () {};
+  app.context.window.Notification = { requestPermission: async () => "denied" };
+  app.context.navigator.serviceWorker = {};
+  await assert.rejects(app.enableNotifications(), /izni verilmedi/);
+});
+
+test("failed subscription storage removes the newly created device subscription", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.context.window.isSecureContext = true;
+  app.context.window.PushManager = function () {};
+  app.context.window.Notification = { requestPermission: async () => "granted" };
+  let unsubscribed = false;
+  const device = {
+    toJSON: () => ({ endpoint: "endpoint", keys: { p256dh: "public", auth: "auth" } }),
+    async unsubscribe() { unsubscribed = true; return true; }
+  };
+  app.context.navigator.serviceWorker = { ready: Promise.resolve({ pushManager: {
+    getSubscription: async () => null,
+    subscribe: async () => device
+  } }) };
+  app.state.client.functions = { invoke: async () => ({ data: { publicKey: "AQID" }, error: null }) };
+  app.state.client.from = () => ({ upsert: async () => ({ error: new Error("storage failed") }) });
+  await assert.rejects(app.enableNotifications(), /storage failed/);
+  assert.equal(unsubscribed, true);
+});
+
+test("push notifications do not reveal message content and open the application", async () => {
+  const listeners = {};
+  const notifications = [];
+  let opened;
+  const self = {
+    addEventListener(name, callback) { listeners[name] = callback; },
+    registration: {
+      scope: "https://example.test/",
+      async showNotification(title, options) { notifications.push({ title, options }); }
+    },
+    clients: {
+      async matchAll() { return []; },
+      async openWindow(url) { opened = url; }
+    }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8"), { self, URL });
+  let pending;
+  listeners.push({ data: { text: () => "private text" }, waitUntil(promise) { pending = promise; } });
+  await pending;
+  assert.equal(notifications[0].title, "Yanyana");
+  assert.equal(notifications[0].options.body, "Yeni mesajın var");
+  let closed = false;
+  listeners.notificationclick({ notification: { close() { closed = true; } }, waitUntil(promise) { pending = promise; } });
+  await pending;
+  assert.equal(closed, true);
+  assert.equal(opened, "https://example.test/");
 });
 
 test("voice messages play and pause on tap, and starting another pauses the first", async () => {

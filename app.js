@@ -220,6 +220,9 @@ async function enterApp() {
 
   updateProfileHeader();
   showView("home");
+  refreshNotificationButton().catch((error) => {
+    showNotice("home-error", `Bildirim ayarları alınamadı: ${displayError(error)}`);
+  });
   try {
     await loadConversations();
   } catch (loadError) {
@@ -227,6 +230,92 @@ async function enterApp() {
   }
   subscribeToInbox();
   await openReferralChat();
+}
+
+function notificationsSupported() {
+  return window.isSecureContext && "serviceWorker" in navigator
+    && "PushManager" in window && "Notification" in window;
+}
+
+function decodePushKey(key) {
+  const padded = (key + "=".repeat((4 - key.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
+}
+
+async function refreshNotificationButton() {
+  const button = document.querySelector("#notification-button");
+  const status = document.querySelector("#notification-status");
+  if (!notificationsSupported()) {
+    button.disabled = true;
+    status.textContent = "Bu cihazda desteklenmiyor";
+    return;
+  }
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.getSubscription();
+  let enabled = false;
+  if (subscription && window.Notification.permission === "granted") {
+    const { data, error } = await state.client.from("push_subscriptions")
+      .select("endpoint").eq("endpoint", subscription.endpoint).maybeSingle();
+    if (error) throw error;
+    enabled = Boolean(data);
+  }
+  button.dataset.enabled = String(enabled);
+  button.disabled = false;
+  status.textContent = enabled ? "Açık · Kapatmak için dokun"
+    : window.Notification.permission === "denied"
+      ? "İzin kapalı · Telefon ayarlarını kontrol et"
+      : "Kapalı · Açmak için dokun";
+}
+
+async function enableNotifications() {
+  if (!notificationsSupported()) throw new Error("Bu cihaz bildirimleri desteklemiyor.");
+  const permission = await window.Notification.requestPermission();
+  if (permission !== "granted") {
+    throw new Error("Bildirim izni verilmedi. Telefon ve tarayıcı bildirim ayarlarını kontrol edin.");
+  }
+  const { data, error } = await state.client.functions.invoke("yanyana-push", {
+    body: { action: "public-key" }
+  });
+  if (error) throw new Error(`Bildirim sunucusuna bağlanılamadı: ${displayError(error)}`);
+  if (!data?.publicKey) throw new Error("Bildirim anahtarı alınamadı.");
+  const registration = await navigator.serviceWorker.ready;
+  const existing = await registration.pushManager.getSubscription();
+  const subscription = existing || await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: decodePushKey(data.publicKey)
+  });
+  const saved = subscription.toJSON();
+  if (!saved.endpoint || !saved.keys?.p256dh || !saved.keys?.auth) {
+    if (!existing && !await subscription.unsubscribe()) {
+      throw new Error("Bildirim kaydedilemedi ve telefon aboneliği kaldırılamadı.");
+    }
+    throw new Error("Telefonun bildirim aboneliği tamamlanamadı.");
+  }
+  const result = await state.client.from("push_subscriptions").upsert({
+    user_id: state.user.id,
+    endpoint: saved.endpoint,
+    p256dh: saved.keys.p256dh,
+    auth_key: saved.keys.auth,
+    updated_at: new Date().toISOString()
+  }, { onConflict: "endpoint" });
+  if (result.error) {
+    if (!existing) {
+      const removed = await subscription.unsubscribe();
+      if (!removed) throw new Error("Bildirim kaydedilemedi ve telefon aboneliği kaldırılamadı.");
+    }
+    throw result.error;
+  }
+}
+
+async function disableNotifications() {
+  if (!notificationsSupported()) return;
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.getSubscription();
+  if (!subscription) return;
+  const { error } = await state.client.from("push_subscriptions")
+    .delete().eq("endpoint", subscription.endpoint);
+  if (error) throw error;
+  if (!await subscription.unsubscribe()) throw new Error("Telefonun bildirim aboneliği kaldırılamadı.");
 }
 
 async function saveProfile(displayName, username) {
@@ -1616,6 +1705,21 @@ document.querySelector("#group-form").addEventListener("submit", async (event) =
 
 document.querySelector("#chat-background").addEventListener("change", saveAppearance);
 document.querySelector("#font-size").addEventListener("input", saveAppearance);
+document.querySelector("#notification-button").addEventListener("click", async () => {
+  const button = document.querySelector("#notification-button");
+  const enabled = button.dataset.enabled === "true";
+  button.disabled = true;
+  clearNotice("home-error");
+  try {
+    if (enabled) await disableNotifications();
+    else await enableNotifications();
+    await refreshNotificationButton();
+    showToast(enabled ? "Bildirimler kapatıldı." : "Bildirimler açıldı.");
+  } catch (error) {
+    showNotice("home-error", `Bildirim ayarı değiştirilemedi: ${displayError(error)}`);
+    button.disabled = false;
+  }
+});
 
 function openPhotoPicker(selector) {
   if (!state.currentRoom || state.isSending) return;
@@ -1799,6 +1903,12 @@ document.querySelector("#signout-button").addEventListener("click", async () => 
   if (!prepareRoomChange()) return;
   stopTyping();
   await state.typingRequests;
+  try {
+    await disableNotifications();
+  } catch (error) {
+    showNotice("home-error", `Bildirimler kapatılamadığı için çıkış yapılmadı: ${displayError(error)}`);
+    return;
+  }
   const { error } = await state.client.auth.signOut();
   if (error) {
     showNotice("home-error", displayError(error));
