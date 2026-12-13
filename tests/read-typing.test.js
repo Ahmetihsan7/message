@@ -11,10 +11,13 @@ function createApp() {
       hidden: false,
       value: "",
       textContent: "",
+      files: [],
       dataset: {},
+      listeners: {},
       style: { setProperty() {} },
       classList: { toggle() {}, add() {}, remove() {} },
-      addEventListener() {},
+      addEventListener(type, callback) { this.listeners[type] = callback; },
+      click() { if (this.listeners.click) this.listeners.click({ currentTarget: this }); },
       setAttribute() {},
       append() {},
       replaceChildren() {},
@@ -156,6 +159,48 @@ test("attachments reject unsupported, empty and oversized files", () => {
   assert.equal(app.state.pendingAttachment.kind, "image");
   app.clearAttachment();
   assert.equal(app.state.pendingAttachment, null);
+});
+
+test("gallery and camera selections use the same attachment preview and can be cleared", () => {
+  for (const [button, input] of [["#photo-button", "#photo-input"], ["#camera-button", "#camera-input"]]) {
+    const app = createApp();
+    setupRoom(app, async () => ({ error: null }));
+    let opened = false;
+    app.element(input).click = () => { opened = true; };
+    app.element(button).click();
+    assert.equal(opened, true);
+    app.element(input).files = [new Blob(["image"], { type: "image/jpeg" })];
+    app.element(input).value = "selected";
+    app.element(input).listeners.change({ currentTarget: app.element(input) });
+    assert.equal(app.state.pendingAttachment.kind, "image");
+    assert.equal(app.element("#attachment-preview").hidden, false);
+    app.clearAttachment();
+    assert.equal(app.element(input).value, "");
+  }
+});
+
+test("photo pickers prevent replacement and discard a photo when the conversation changes", () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  let opened = 0;
+  app.element("#camera-input").click = () => { opened++; };
+  app.state.recordingPending = true;
+  app.element("#camera-button").click();
+  assert.equal(opened, 0);
+  assert.match(app.element("#chat-error").textContent, /ses kaydını/);
+  app.state.recordingPending = false;
+  app.setAttachment(new Blob(["image"], { type: "image/png" }), "image");
+  app.element("#camera-button").click();
+  assert.equal(opened, 0);
+  assert.match(app.element("#chat-error").textContent, /mevcut eki/);
+  app.clearAttachment();
+  app.element("#camera-button").click();
+  assert.equal(opened, 1);
+  app.state.currentRoom = { id: "another-room" };
+  app.element("#camera-input").files = [new Blob(["image"], { type: "image/jpeg" })];
+  app.element("#camera-input").listeners.change({ currentTarget: app.element("#camera-input") });
+  assert.equal(app.state.pendingAttachment, null);
+  assert.match(app.element("#chat-error").textContent, /Sohbet değiştiği/);
 });
 
 test("media upload creates a message scoped to the sender and room", async () => {

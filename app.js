@@ -649,6 +649,7 @@ function clearAttachment() {
   document.querySelector("#attachment-content").replaceChildren();
   document.querySelector("#attachment-preview").hidden = true;
   document.querySelector("#photo-input").value = "";
+  document.querySelector("#camera-input").value = "";
 }
 
 function setAttachment(blob, kind) {
@@ -1315,7 +1316,9 @@ document.querySelector("#group-form").addEventListener("submit", async (event) =
 document.querySelector("#chat-background").addEventListener("change", saveAppearance);
 document.querySelector("#font-size").addEventListener("input", saveAppearance);
 
-document.querySelector("#photo-button").addEventListener("click", () => {
+function openPhotoPicker(selector) {
+  if (!state.currentRoom || state.isSending) return;
+  clearNotice("chat-error");
   if (state.recorder || state.recordingStream || state.recordingPending) {
     showNotice("chat-error", "Önce ses kaydını bitirin veya iptal edin.");
     return;
@@ -1324,20 +1327,33 @@ document.querySelector("#photo-button").addEventListener("click", () => {
     showNotice("chat-error", "Yeni fotoğraf seçmeden önce mevcut eki kaldırın.");
     return;
   }
-  document.querySelector("#photo-input").click();
-});
+  const input = document.querySelector(selector);
+  input.dataset.roomId = state.currentRoom.id;
+  input.click();
+}
 
-document.querySelector("#photo-input").addEventListener("change", (event) => {
-  const file = event.currentTarget.files[0];
+function handlePhotoSelection(event) {
+  const input = event.currentTarget;
+  const file = input.files[0];
   if (!file) return;
   clearNotice("chat-error");
+  if (input.dataset.roomId !== state.currentRoom?.id) {
+    input.value = "";
+    showNotice("chat-error", "Sohbet değiştiği için fotoğraf eklenmedi. Lütfen yeniden seçin.");
+    return;
+  }
   try {
     setAttachment(file, "image");
   } catch (error) {
-    event.currentTarget.value = "";
+    input.value = "";
     showNotice("chat-error", displayError(error));
   }
-});
+}
+
+document.querySelector("#photo-button").addEventListener("click", () => openPhotoPicker("#photo-input"));
+document.querySelector("#camera-button").addEventListener("click", () => openPhotoPicker("#camera-input"));
+document.querySelector("#photo-input").addEventListener("change", handlePhotoSelection);
+document.querySelector("#camera-input").addEventListener("change", handlePhotoSelection);
 
 document.querySelector("#remove-attachment").addEventListener("click", clearAttachment);
 document.querySelector("#cancel-recording").addEventListener("click", cancelRecording);
@@ -1377,6 +1393,7 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
   button.disabled = true;
   input.disabled = true;
   document.querySelector("#photo-button").disabled = true;
+  document.querySelector("#camera-button").disabled = true;
   document.querySelector("#record-button").disabled = true;
   document.querySelector("#remove-attachment").disabled = true;
   clearNotice("chat-error");
@@ -1393,6 +1410,7 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
     button.disabled = false;
     input.disabled = false;
     document.querySelector("#photo-button").disabled = false;
+    document.querySelector("#camera-button").disabled = false;
     document.querySelector("#record-button").disabled = false;
     document.querySelector("#remove-attachment").disabled = false;
     input.focus();
