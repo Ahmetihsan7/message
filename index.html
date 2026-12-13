@@ -197,6 +197,26 @@
             <p id="typing-indicator" class="typing-indicator" role="status" hidden></p>
             <div class="composer-wrap">
               <p class="privacy-note"><span aria-hidden="true">🔒</span> Bu sohbet yalnızca katılımcılarına görünür.</p>
+              <div id="reply-preview" class="reply-preview" hidden>
+                <div><strong id="reply-preview-author"></strong><span id="reply-preview-text"></span></div>
+                <button id="cancel-reply" type="button" aria-label="Yanıtlamayı iptal et">×</button>
+              </div>
+              <div id="reaction-picker" class="reaction-picker" hidden>
+                <div class="reaction-picker-header"><strong>Bir emoji seç</strong><button id="close-reaction-picker" type="button" aria-label="Emoji seçimini kapat">×</button></div>
+                <div class="reaction-options" aria-label="Emoji tepkileri">
+                  <button type="button" data-emoji="❤️" aria-label="Kalp">❤️</button>
+                  <button type="button" data-emoji="👍" aria-label="Beğendim">👍</button>
+                  <button type="button" data-emoji="😂" aria-label="Gülme">😂</button>
+                  <button type="button" data-emoji="😮" aria-label="Şaşırma">😮</button>
+                  <button type="button" data-emoji="😢" aria-label="Üzgün">😢</button>
+                  <button type="button" data-emoji="🙏" aria-label="Teşekkür">🙏</button>
+                </div>
+                <form id="custom-reaction-form" class="custom-reaction-form">
+                  <label class="sr-only" for="custom-reaction">Başka bir emoji</label>
+                  <input id="custom-reaction" type="text" placeholder="Klavyeden başka bir emoji seç" autocomplete="off" maxlength="128">
+                  <button type="submit">Ekle</button>
+                </form>
+              </div>
               <div id="attachment-preview" class="attachment-preview" hidden>
                 <div id="attachment-content"></div>
                 <button id="remove-attachment" class="attachment-remove" type="button" aria-label="Eki kaldır">×</button>

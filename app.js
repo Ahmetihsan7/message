@@ -37,6 +37,14 @@ const state = {
   pendingAttachment: null,
   mediaUrls: new Map(),
   playingAudio: null,
+  replyTarget: null,
+  replyMessages: new Map(),
+  reactions: new Map(),
+  reactionVersions: new Map(),
+  reactionVersion: 0,
+  reactionLoadToken: 0,
+  reactionTargetId: null,
+  reactionPending: new Set(),
   recorder: null,
   recordingStream: null,
   recordingPending: false,
@@ -699,6 +707,8 @@ function prepareRoomChange() {
     return false;
   }
   if (state.playingAudio) state.playingAudio.pause();
+  clearReplyTarget();
+  closeReactionPicker();
   cancelRecording();
   clearAttachment();
   return true;
@@ -864,7 +874,7 @@ function addMediaToBubble(bubble, message) {
     try {
       media.src = await getMediaUrl(message.attachment_path, refresh);
       status.hidden = true;
-      if (!content.isConnected && bubble.isConnected) bubble.prepend(content);
+      if (!content.isConnected && bubble.isConnected) bubble.insertBefore(content, status);
     } catch (error) {
       status.hidden = false;
       status.textContent = `Dosya yüklenemedi: ${displayError(error)}`;
@@ -882,6 +892,198 @@ function addMediaToBubble(bubble, message) {
   load(false);
 }
 
+function messageSummary(message) {
+  if (!message) return "Mesaj bulunamadı";
+  return message.body || (message.message_kind === "image" ? "Fotoğraf" : "Ses kaydı");
+}
+
+function messageAuthor(message) {
+  return message.sender_id === state.user.id
+    ? "Sen"
+    : (state.members.get(message.sender_id)?.display_name || "Katılımcı");
+}
+
+function findReplyMessage(id) {
+  return state.messages.find((message) => message.id === id) || state.replyMessages.get(id);
+}
+
+function updateReplyQuote(quote, id) {
+  const message = findReplyMessage(id);
+  const author = document.createElement("strong");
+  author.textContent = message ? messageAuthor(message) : "Yanıtlanan mesaj";
+  const text = document.createElement("span");
+  text.textContent = messageSummary(message);
+  quote.replaceChildren(author, text);
+}
+
+async function loadReplyMessages(roomId, messages) {
+  const ids = [...new Set(messages.map((message) => message.reply_to_id).filter(
+    (id) => id && !findReplyMessage(id) && !state.replyMessages.has(id)
+  ))];
+  if (!ids.length) return;
+  const { data, error } = await state.client.from("messages")
+    .select("id, sender_id, body, message_kind").eq("room_id", roomId).in("id", ids);
+  if (state.currentRoom?.id !== roomId) return;
+  if (error) {
+    showNotice("chat-error", `Yanıtlanan mesajlar alınamadı: ${displayError(error)}`);
+    return;
+  }
+  ids.forEach((id) => state.replyMessages.set(id, null));
+  data.forEach((message) => state.replyMessages.set(message.id, message));
+  document.querySelectorAll("#messages .reply-quote").forEach((quote) => {
+    if (ids.includes(quote.dataset.replyId)) updateReplyQuote(quote, quote.dataset.replyId);
+  });
+}
+
+function clearReplyTarget() {
+  state.replyTarget = null;
+  document.querySelector("#reply-preview").hidden = true;
+}
+
+function selectReply(message) {
+  if (state.isSending) {
+    showNotice("chat-error", "Mesaj gönderiliyor; lütfen bitmesini bekleyin.");
+    return;
+  }
+  state.replyTarget = message;
+  document.querySelector("#reply-preview-author").textContent = messageAuthor(message);
+  document.querySelector("#reply-preview-text").textContent = messageSummary(message);
+  document.querySelector("#reply-preview").hidden = false;
+  document.querySelector("#message-input").focus({ preventScroll: true });
+}
+
+function addReplyGesture(bubble, message) {
+  let start = null;
+  bubble.addEventListener("touchstart", (event) => {
+    if (event.touches.length !== 1) {
+      start = null;
+      return;
+    }
+    start = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+  }, { passive: true });
+  bubble.addEventListener("touchcancel", () => { start = null; }, { passive: true });
+  bubble.addEventListener("touchend", (event) => {
+    if (!start || event.changedTouches.length !== 1) return;
+    const dx = event.changedTouches[0].clientX - start.x;
+    const dy = event.changedTouches[0].clientY - start.y;
+    start = null;
+    if (Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.5) selectReply(message);
+  }, { passive: true });
+}
+
+function applyReaction(reaction) {
+  let users = state.reactions.get(reaction.message_id);
+  if (!users) {
+    users = new Map();
+    state.reactions.set(reaction.message_id, users);
+  }
+  if (reaction.emoji) users.set(reaction.user_id, reaction.emoji);
+  else users.delete(reaction.user_id);
+}
+
+function renderReactions(container, messageId) {
+  const grouped = new Map();
+  const users = state.reactions.get(messageId) || new Map();
+  users.forEach((emoji, userId) => {
+    const group = grouped.get(emoji) || { count: 0, mine: false };
+    group.count += 1;
+    if (userId === state.user.id) group.mine = true;
+    grouped.set(emoji, group);
+  });
+  container.replaceChildren();
+  grouped.forEach((group, emoji) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `reaction-badge${group.mine ? " mine" : ""}`;
+    button.textContent = `${emoji} ${group.count}`;
+    button.setAttribute("aria-label", `${emoji} tepkisi, ${group.count} kişi`);
+    button.addEventListener("click", () => setReaction(messageId, emoji));
+    container.append(button);
+  });
+}
+
+function updateReactionDisplay(messageId) {
+  document.querySelectorAll("#messages .message").forEach((wrapper) => {
+    if (wrapper.dataset.messageId === messageId) {
+      renderReactions(wrapper.querySelector(".reaction-badges"), messageId);
+    }
+  });
+}
+
+async function loadReactions(roomId) {
+  const token = ++state.reactionLoadToken;
+  const version = state.reactionVersion;
+  const pageSize = 1000;
+  const changed = new Set();
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await state.client.from("message_reactions")
+      .select("message_id, user_id, emoji").eq("room_id", roomId)
+      .order("message_id").order("user_id").range(offset, offset + pageSize - 1);
+    if (state.currentRoom?.id !== roomId || state.reactionLoadToken !== token) return;
+    if (error) {
+      showNotice("chat-error", `Emoji tepkileri alınamadı: ${displayError(error)}`);
+      return;
+    }
+    data.forEach((reaction) => {
+      const key = `${reaction.message_id}:${reaction.user_id}`;
+      if ((state.reactionVersions.get(key) || 0) <= version) {
+        applyReaction(reaction);
+        changed.add(reaction.message_id);
+      }
+    });
+    if (data.length < pageSize) break;
+  }
+  changed.forEach(updateReactionDisplay);
+}
+
+function closeReactionPicker() {
+  state.reactionTargetId = null;
+  document.querySelector("#reaction-picker").hidden = true;
+  document.querySelector("#custom-reaction").value = "";
+}
+
+function openReactionPicker(messageId) {
+  state.reactionTargetId = messageId;
+  document.querySelector("#custom-reaction").value = "";
+  document.querySelector("#reaction-picker").hidden = false;
+}
+
+function isSingleEmoji(value) {
+  if (!value || Array.from(value).length > 64) return false;
+  if (!/[\p{Extended_Pictographic}\p{Regional_Indicator}]|[#*0-9]\uFE0F?\u20E3/u.test(value)) return false;
+  if (Intl.Segmenter && Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(value)).length !== 1) return false;
+  return true;
+}
+
+async function setReaction(messageId, emoji) {
+  if (!state.currentRoom || state.reactionPending.has(messageId)) return;
+  const roomId = state.currentRoom.id;
+  const userId = state.user.id;
+  const previous = state.reactions.get(messageId)?.get(userId);
+  const next = previous === emoji ? null : emoji;
+  const key = `${messageId}:${userId}`;
+  const version = state.reactionVersion;
+  state.reactionPending.add(messageId);
+  try {
+    const { error } = await state.client.rpc("set_message_reaction", {
+      p_room_id: roomId, p_message_id: messageId, p_emoji: next
+    });
+    if (error) throw error;
+    if (state.currentRoom?.id !== roomId) return;
+    if ((state.reactionVersions.get(key) || 0) <= version) {
+      state.reactionVersion += 1;
+      state.reactionVersions.set(key, state.reactionVersion);
+      applyReaction({ message_id: messageId, user_id: userId, emoji: next });
+      updateReactionDisplay(messageId);
+    }
+    if (state.reactionTargetId === messageId) closeReactionPicker();
+  } catch (error) {
+    showNotice("chat-error", `Emoji tepkisi kaydedilemedi: ${displayError(error)}`);
+  } finally {
+    state.reactionPending.delete(messageId);
+  }
+}
+
 function buildMessageElement(message) {
   const wrapper = document.createElement("article");
   wrapper.className = `message${message.sender_id === state.user.id ? " mine" : " incoming"}`;
@@ -894,6 +1096,14 @@ function buildMessageElement(message) {
   }
   const bubble = document.createElement("div");
   bubble.className = "message-bubble";
+  if (message.reply_to_id) {
+    const quote = document.createElement("div");
+    quote.className = "reply-quote";
+    quote.dataset.replyId = message.reply_to_id;
+    updateReplyQuote(quote, message.reply_to_id);
+    bubble.append(quote);
+  }
+  addReplyGesture(bubble, message);
   if ((message.message_kind === "image" || message.message_kind === "audio") && message.attachment_path) {
     addMediaToBubble(bubble, message);
   }
@@ -906,7 +1116,25 @@ function buildMessageElement(message) {
   time.className = "message-time";
   time.dateTime = message.created_at;
   time.textContent = formatMessageTime(message.created_at);
-  wrapper.append(bubble, time);
+  const tools = document.createElement("div");
+  tools.className = "message-tools";
+  const replyButton = document.createElement("button");
+  replyButton.type = "button";
+  replyButton.className = "message-action";
+  replyButton.textContent = "↩";
+  replyButton.setAttribute("aria-label", "Mesajı yanıtla");
+  replyButton.addEventListener("click", () => selectReply(message));
+  const reactionButton = document.createElement("button");
+  reactionButton.type = "button";
+  reactionButton.className = "message-action";
+  reactionButton.textContent = "☺+";
+  reactionButton.setAttribute("aria-label", "Emoji tepkisi ekle");
+  reactionButton.addEventListener("click", () => openReactionPicker(message.id));
+  const badges = document.createElement("div");
+  badges.className = "reaction-badges";
+  renderReactions(badges, message.id);
+  tools.append(replyButton, reactionButton, badges);
+  wrapper.append(bubble, tools, time);
   if (message.sender_id === state.user.id) {
     const indicator = document.createElement("span");
     indicator.className = "read-indicator";
@@ -956,6 +1184,11 @@ async function openRoom(room) {
   state.currentRoom = room;
   state.messages = [];
   state.members = new Map();
+  state.replyMessages = new Map();
+  state.reactions = new Map();
+  state.reactionVersions = new Map();
+  state.reactionVersion = 0;
+  state.reactionLoadToken += 1;
   state.reads = new Map();
   state.pendingReads.clear();
   state.typingUsers.clear();
@@ -989,7 +1222,7 @@ async function openRoom(room) {
 
   const { data: messages, error: messagesError } = await state.client
     .from("messages")
-    .select("id, sender_id, body, created_at, message_kind, attachment_path")
+    .select("id, sender_id, body, created_at, message_kind, attachment_path, reply_to_id")
     .eq("room_id", room.id)
     .order("created_at", { ascending: false })
     .limit(500);
@@ -1003,7 +1236,11 @@ async function openRoom(room) {
   );
   state.messages = Array.from(mergedMessages.values())
     .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  await loadReplyMessages(room.id, state.messages);
+  if (state.currentRoom?.id !== room.id) return;
   renderMessages();
+  await loadReactions(room.id);
+  if (state.currentRoom?.id !== room.id) return;
   await loadReadReceipts(room.id);
   if (state.currentRoom?.id !== room.id) return;
   try {
@@ -1035,7 +1272,7 @@ async function loadReadReceipts(roomId) {
   updateReadIndicators();
 }
 
-async function sendMessage(body, attachment) {
+async function sendMessage(body, attachment, replyToId = null) {
   const roomId = state.currentRoom.id;
   const userId = state.user.id;
   const message = {
@@ -1043,6 +1280,7 @@ async function sendMessage(body, attachment) {
     sender_id: userId,
     body: body || (attachment?.kind === "image" ? "Fotoğraf" : "Ses kaydı")
   };
+  if (replyToId) message.reply_to_id = replyToId;
   if (attachment) {
     const path = `${roomId}/${userId}/${crypto.randomUUID()}`;
     const { error: uploadError } = await state.client.storage.from(MEDIA_BUCKET)
@@ -1076,10 +1314,26 @@ function subscribeToInbox() {
           state.messages.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
           if (state.messages[state.messages.length - 1].id === payload.new.id) appendNewMessage(payload.new);
           else renderMessages();
+          loadReplyMessages(payload.new.room_id, [payload.new]).catch((error) => {
+            showNotice("chat-error", `Yanıtlanan mesaj alınamadı: ${displayError(error)}`);
+          });
         }
       } else {
         loadConversations().catch((error) => showNotice("home-error", displayError(error)));
       }
+    })
+    .on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "message_reactions"
+    }, (payload) => {
+      const reaction = payload.new;
+      if (!reaction || state.currentRoom?.id !== reaction.room_id) return;
+      const key = `${reaction.message_id}:${reaction.user_id}`;
+      state.reactionVersion += 1;
+      state.reactionVersions.set(key, state.reactionVersion);
+      applyReaction(reaction);
+      updateReactionDisplay(reaction.message_id);
     })
     .on("postgres_changes", {
       event: "INSERT",
@@ -1115,6 +1369,7 @@ function subscribeToInbox() {
         showNotice(state.currentRoom ? "chat-error" : "home-error", "Canlı bağlantı kurulamadı. İnternetinizi kontrol edin.");
       } else if (status === "SUBSCRIBED" && state.currentRoom) {
         loadReadReceipts(state.currentRoom.id).catch((error) => showNotice("chat-error", displayError(error)));
+        loadReactions(state.currentRoom.id).catch((error) => showNotice("chat-error", displayError(error)));
       }
     });
 }
@@ -1401,6 +1656,23 @@ document.querySelector("#camera-button").addEventListener("click", () => openPho
 document.querySelector("#photo-input").addEventListener("change", handlePhotoSelection);
 document.querySelector("#camera-input").addEventListener("change", handlePhotoSelection);
 
+document.querySelector("#cancel-reply").addEventListener("click", clearReplyTarget);
+document.querySelector("#close-reaction-picker").addEventListener("click", closeReactionPicker);
+document.querySelectorAll(".reaction-options button").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (state.reactionTargetId) setReaction(state.reactionTargetId, button.dataset.emoji);
+  });
+});
+document.querySelector("#custom-reaction-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const emoji = document.querySelector("#custom-reaction").value.trim();
+  if (!isSingleEmoji(emoji)) {
+    showNotice("chat-error", "Lütfen klavyeden tek bir emoji seçin.");
+    return;
+  }
+  if (state.reactionTargetId) setReaction(state.reactionTargetId, emoji);
+});
+
 document.querySelector("#remove-attachment").addEventListener("click", clearAttachment);
 document.querySelector("#cancel-recording").addEventListener("click", cancelRecording);
 document.querySelector("#record-button").addEventListener("click", async () => {
@@ -1440,8 +1712,10 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
   }
   const button = form.querySelector('button[type="submit"]');
   const submittedText = input.value;
+  const replyTarget = state.replyTarget;
   state.isSending = true;
   button.disabled = true;
+  document.querySelector("#cancel-reply").disabled = true;
   document.querySelector("#photo-button").disabled = true;
   document.querySelector("#camera-button").disabled = true;
   document.querySelector("#record-button").disabled = true;
@@ -1451,8 +1725,9 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
   input.value = "";
   input.style.height = "auto";
   try {
-    await sendMessage(body, state.pendingAttachment);
+    await sendMessage(body, state.pendingAttachment, replyTarget?.id);
     clearAttachment();
+    if (state.replyTarget === replyTarget) clearReplyTarget();
   } catch (error) {
     input.value = [submittedText, input.value].filter(Boolean).join("\n");
     input.style.height = "auto";
@@ -1461,6 +1736,7 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
   } finally {
     state.isSending = false;
     button.disabled = false;
+    document.querySelector("#cancel-reply").disabled = false;
     document.querySelector("#photo-button").disabled = false;
     document.querySelector("#camera-button").disabled = false;
     document.querySelector("#record-button").disabled = false;

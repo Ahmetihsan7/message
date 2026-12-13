@@ -9,7 +9,7 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 ### 1. Supabase projesi
 
 1. [supabase.com](https://supabase.com) üzerinden bir hesap ve yeni proje oluşturun.
-2. Projede **SQL Editor → New query** sayfasını açın. Sırasıyla `supabase.sql`, `okundu-yaziyor-guncelleme.sql` ve `medya-guncelleme.sql` dosyalarını ayrı sorgularda çalıştırın. Bu dosyalar hesapları, sohbetleri, okundu/yazıyor bilgisini, özel medya alanını ve erişim kurallarını hazırlar.
+2. Projede **SQL Editor → New query** sayfasını açın. Sırasıyla `supabase.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql` ve `yanit-tepki-guncelleme.sql` dosyalarını ayrı sorgularda çalıştırın. Bu dosyalar hesapları, sohbetleri, okundu/yazıyor bilgisini, özel medya alanını, yanıtları ve tepkileri hazırlar.
 3. **Authentication → Providers** bölümünde **Email** sağlayıcısının etkin olduğunu doğrulayın. E-posta doğrulaması açıksa yeni kullanıcıların gelen bağlantıya tıklaması gerekir.
 4. **Authentication → URL Configuration** bölümünde yayınladığınız HTTPS adresini **Site URL** ve izin verilen yönlendirme adreslerine ekleyin.
 5. **Project Settings → API** sayfasından **Project URL** ve **Publishable key** (eski arayüzde `anon`/`anon public`) bilgilerini alın. `service_role` veya `secret` anahtarlarını kullanmayın ya da paylaşmayın.
@@ -38,12 +38,13 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 - **Davet kodu:** Grup sohbetinde **Davet et** ile kodu kopyalayın. Davet alan kişi hesabını açtıktan sonra **Davet koduyla gruba katıl** bölümünden katılabilir.
 - **Arkadaşını bağlantıyla davet et:** **Arkadaşını davet et** düğmesi sana özel bir bağlantı oluşturur. Arkadaşın bağlantıyı açıp hesap oluşturduğunda ikinizin özel sohbeti otomatik açılır. Telefonun paylaşım menüsünden bağlantıyı WhatsApp veya SMS ile gönderebilirsin.
 - **Okundu ve yazıyor:** Bir mesajın yanındaki mor çift tik, özel sohbette karşı tarafın, grupta ise mesaj gönderildiğinde grupta olan diğer tüm üyelerin mesajı gördüğünü gösterir. İşaret yalnızca mesaj sohbet ekranında görünürken ve uygulama ön plandayken kaydedilir. Sohbet açıkken karşı taraf yazıyorsa adıyla birlikte “yazıyor” görünür.
+- **Yanıtlar ve tepkiler:** Mesajı sağa veya sola kaydırarak ya da yanıt düğmesiyle yanıtlayın. Emoji düğmesiyle bir tepki seçin; başka emojiler için telefon klavyesini kullanın. Kendi tepkinize tekrar dokunarak kaldırabilirsiniz. Her kişi bir mesaja bir emoji bırakabilir.
 - **Görünüm:** Sohbet listesindeki **Görünüm ayarları** bölümünden arka plan rengini ve yazı boyutunu değiştirin. Ayarlar yalnızca bu cihazda saklanır.
 - **Fotoğraf ve ses:** Sohbetin altındaki galeri düğmesiyle resim seçin veya kamera düğmesiyle fotoğraf çekin. Telefonun kamera uygulaması destekliyorsa ön ve arka kamera arasında geçiş yapabilirsiniz. Mikrofona dokunarak kayıt başlatıp aynı düğmeyle bitirin. Önizlemeyi kontrol ettikten sonra gönderin; dinlemek veya duraklatmak için sesli mesaja dokunun. Dosya başına sınır 10 MB, ses kaydı başına sınır 2 dakikadır. Kamera ve mikrofon için cihaz izni gerekebilir.
 
 ## Mevcut uygulamayı güncelleme
 
-1. Supabase SQL Editor'de `okundu-yaziyor-guncelleme.sql`, ardından `medya-guncelleme.sql` dosyasını çalıştırın. Her ikisi daha önce uygulanmışsa tekrar çalıştırılabilir. Mevcut hesap ve mesajlar silinmez.
+1. Supabase SQL Editor'de `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql` ve `yanit-tepki-guncelleme.sql` dosyalarını sırasıyla çalıştırın. Daha önce uygulanmışlarsa tekrar çalıştırılabilir. Mevcut hesap ve mesajlar silinmez.
 2. Güncellenmiş uygulama dosyalarını Vercel'e bağlı GitHub deposuna gönderin. Vercel yeni sürümü otomatik yayınlar.
 3. Her iki kullanıcı uygulamayı kapatıp yeniden açmalıdır. Eski uygulama sürümü okundu ve yazıyor bilgisi göndermez.
 

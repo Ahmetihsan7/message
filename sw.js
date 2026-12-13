@@ -1,4 +1,4 @@
-const CACHE_NAME = "yanyana-shell-v8";
+const CACHE_NAME = "yanyana-shell-v9";
 const APP_SHELL = [
   "./",
   "./index.html",

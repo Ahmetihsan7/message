@@ -23,6 +23,7 @@ function createApp() {
       setAttribute(name, value) { this.attributes[name] = value; },
       append(...children) { this.children.push(...children); },
       prepend(child) { this.children.unshift(child); },
+      insertBefore(child, reference) { this.children.splice(this.children.indexOf(reference), 0, child); },
       replaceChildren() {},
       focus() {}
     };
@@ -64,7 +65,8 @@ function createApp() {
   vm.runInContext(`${source}\nthis.testApi = {
     state, views, isReadByAll, addReadReceipt, queueReadReceipt,
     flushReadReceipts, noteTyping, stopTyping, applyAppearance,
-    setAttachment, clearAttachment, sendMessage, startRecording, addMediaToBubble
+    setAttachment, clearAttachment, sendMessage, startRecording, addMediaToBubble,
+    addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply
   };`, context);
   return { ...context.testApi, document, element, context };
 }
@@ -186,6 +188,117 @@ test("a failed send restores the original text without losing the new draft", as
   finishSend({ error: new Error("network error") });
   await sending;
   assert.equal(input.value, "İlk mesaj\nYeni mesaj");
+  assert.match(app.element("#chat-error").textContent, /network error/);
+});
+
+test("horizontal swipes select a reply but vertical scrolling does not", () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.state.members.set("friend", { display_name: "Arkadaş" });
+  const bubble = app.document.createElement("div");
+  const message = { id: "m1", sender_id: "friend", body: "Merhaba" };
+  app.addReplyGesture(bubble, message);
+  bubble.listeners.touchstart({ touches: [{ clientX: 100, clientY: 100 }] });
+  bubble.listeners.touchend({ changedTouches: [{ clientX: 106, clientY: 180 }] });
+  assert.equal(app.state.replyTarget, null);
+  bubble.listeners.touchstart({ touches: [{ clientX: 100, clientY: 100 }] });
+  bubble.listeners.touchend({ changedTouches: [{ clientX: 35, clientY: 105 }] });
+  assert.equal(app.state.replyTarget.id, "m1");
+  assert.equal(app.element("#reply-preview-text").textContent, "Merhaba");
+  app.state.replyTarget = null;
+  bubble.listeners.touchstart({ touches: [{ clientX: 35, clientY: 100 }] });
+  bubble.listeners.touchend({ changedTouches: [{ clientX: 100, clientY: 105 }] });
+  assert.equal(app.state.replyTarget.id, "m1");
+});
+
+test("replies can load the original message even when it is outside the current message page", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  const query = {
+    select() { return this; }, eq() { return this; },
+    in(column, ids) {
+      assert.equal(column, "id");
+      assert.deepEqual(Array.from(ids), ["old"]);
+      return Promise.resolve({ data: [{ id: "old", sender_id: "friend", body: "Eski mesaj" }], error: null });
+    }
+  };
+  app.state.client.from = () => query;
+  await app.loadReplyMessages("room", [{ reply_to_id: "old" }]);
+  assert.equal(app.state.replyMessages.get("old").body, "Eski mesaj");
+});
+
+test("a reply is attached to the outgoing message and retained if sending fails", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.selectReply({ id: "original", sender_id: "sender", body: "Merhaba" });
+  let inserted;
+  app.state.client.from = () => ({
+    insert: async (message) => { inserted = message; return { error: new Error("failed") }; }
+  });
+  app.element("#message-input").value = "Yanıt";
+  const form = app.element("#message-form");
+  await form.listeners.submit({ currentTarget: form, preventDefault() {} });
+  assert.equal(inserted.reply_to_id, "original");
+  assert.equal(app.state.replyTarget.id, "original");
+  assert.equal(app.element("#message-input").value, "Yanıt");
+});
+
+test("emoji selection supports combined emoji and toggles the user's reaction", async () => {
+  const app = createApp();
+  const calls = [];
+  setupRoom(app, async (name, args) => { calls.push({ name, args }); return { error: null }; });
+  assert.equal(app.isSingleEmoji("👨‍👩‍👧‍👦"), true);
+  assert.equal(app.isSingleEmoji("🇹🇷"), true);
+  assert.equal(app.isSingleEmoji("1️⃣"), true);
+  assert.equal(app.isSingleEmoji("❤️😂"), false);
+  assert.equal(app.isSingleEmoji("hello"), false);
+  await app.setReaction("m1", "❤️");
+  assert.equal(app.state.reactions.get("m1").get("sender"), "❤️");
+  await app.setReaction("m1", "❤️");
+  assert.equal(app.state.reactions.get("m1").has("sender"), false);
+  assert.deepEqual(calls.map((call) => call.args.p_emoji), ["❤️", null]);
+});
+
+test("reaction loading does not overwrite a newer realtime update", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  let finishLoad;
+  const query = {
+    select() { return this; }, eq() { return this; }, order() { return this; },
+    range() { return new Promise((resolve) => { finishLoad = resolve; }); }
+  };
+  app.state.client.from = () => query;
+  const loading = app.loadReactions("room");
+  app.state.reactionVersion++;
+  app.state.reactionVersions.set("m1:friend", app.state.reactionVersion);
+  app.applyReaction({ message_id: "m1", user_id: "friend", emoji: "😂" });
+  finishLoad({ data: [{ message_id: "m1", user_id: "friend", emoji: "👍" }], error: null });
+  await loading;
+  assert.equal(app.state.reactions.get("m1").get("friend"), "😂");
+});
+
+test("reaction loading does not overwrite a local reaction saved during the request", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  let finishLoad;
+  const query = {
+    select() { return this; }, eq() { return this; }, order() { return this; },
+    range() { return new Promise((resolve) => { finishLoad = resolve; }); }
+  };
+  app.state.client.from = () => query;
+  const loading = app.loadReactions("room");
+  await app.setReaction("m1", "😂");
+  finishLoad({ data: [{ message_id: "m1", user_id: "sender", emoji: "👍" }], error: null });
+  await loading;
+  assert.equal(app.state.reactions.get("m1").get("sender"), "😂");
+});
+
+test("reaction errors preserve the existing reaction and are displayed", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: new Error("network error") }));
+  app.applyReaction({ message_id: "m1", user_id: "sender", emoji: "👍" });
+  await app.setReaction("m1", "❤️");
+  assert.equal(app.state.reactions.get("m1").get("sender"), "👍");
   assert.match(app.element("#chat-error").textContent, /network error/);
 });
 
