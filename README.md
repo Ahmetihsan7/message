@@ -1,0 +1,56 @@
+# Yanyana — mesajlaşma uygulaması
+
+Yanyana, Android telefonlara ana ekrandan eklenebilen bir mesajlaşma uygulamasıdır (PWA). Kullanıcılar e-posta ve şifreyle hesap açar; kullanıcı adıyla birbirlerini bulup özel sohbet başlatabilir veya grup oluşturabilir. Mesajlar Supabase üzerinden gerçek zamanlı iletilir.
+
+## Uygulamayı kullanıma açma
+
+Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşına tek bir bağlantı gönderebilmek ve onun doğrudan hesap açabilmesi için uygulama HTTPS üzerinden yayınlanmalı ve Supabase bağlantısı `config.js` dosyasına bir kez eklenmelidir.
+
+### 1. Supabase projesi
+
+1. [supabase.com](https://supabase.com) üzerinden bir hesap ve yeni proje oluşturun.
+2. Projede **SQL Editor → New query** sayfasını açın. Sırasıyla `supabase.sql`, `okundu-yaziyor-guncelleme.sql` ve `medya-guncelleme.sql` dosyalarını ayrı sorgularda çalıştırın. Bu dosyalar hesapları, sohbetleri, okundu/yazıyor bilgisini, özel medya alanını ve erişim kurallarını hazırlar.
+3. **Authentication → Providers** bölümünde **Email** sağlayıcısının etkin olduğunu doğrulayın. E-posta doğrulaması açıksa yeni kullanıcıların gelen bağlantıya tıklaması gerekir.
+4. **Authentication → URL Configuration** bölümünde yayınladığınız HTTPS adresini **Site URL** ve izin verilen yönlendirme adreslerine ekleyin.
+5. **Project Settings → API** sayfasından **Project URL** ve **Publishable key** (eski arayüzde `anon`/`anon public`) bilgilerini alın. `service_role` veya `secret` anahtarlarını kullanmayın ya da paylaşmayın.
+
+### 2. Uygulamayı bağlama ve yayınlama
+
+1. VS Code'da `config.js` dosyasını açın. Boş tırnakların arasına Project URL'yi ve Publishable key'i yapıştırıp kaydedin. Örnek:
+
+   ```js
+   window.YANYANA_CONFIG = {
+     url: "https://proje-kimligi.supabase.co",
+     key: "sb_publishable_..."
+   };
+   ```
+
+   Publishable key tarayıcı uygulamaları için tasarlanmış herkese açık anahtardır; `secret`/`service_role` kullanmayın.
+2. Bu klasördeki dosyaları GitHub Pages, Netlify veya Vercel gibi statik site hizmetinde HTTPS üzerinden yayınlayın. `config.js` dahil tüm uygulama dosyalarını birlikte yükleyin.
+3. Yayınlanan adresi Supabase **Authentication → URL Configuration** bölümünde Site URL ve izin verilen yönlendirme adreslerine ekleyin.
+4. Android'de Chrome ile bu adresi açıp **Uygulamayı yükle** veya **Ana ekrana ekle** seçeneğini kullanın. Uygulama artık yeni ziyaretçiye doğrudan hesap oluşturma ekranını gösterir.
+
+## Sohbet başlatma
+
+- **Hesap oluştur:** Görünen ad, kullanıcı adı, e-posta ve şifre ile kayıt olun. Kullanıcı adı küçük harf, rakam ve alt çizgiyle 3–24 karakter olabilir.
+- **Özel sohbet:** Sol taraftaki aramada kullanıcı adının en az iki karakterini yazın ve çıkan kişiye dokunun.
+- **Grup sohbeti:** `+` düğmesine dokunun, grup adını yazın, kullanıcıları arayıp seçin ve grubu oluşturun.
+- **Davet kodu:** Grup sohbetinde **Davet et** ile kodu kopyalayın. Davet alan kişi hesabını açtıktan sonra **Davet koduyla gruba katıl** bölümünden katılabilir.
+- **Arkadaşını bağlantıyla davet et:** **Arkadaşını davet et** düğmesi sana özel bir bağlantı oluşturur. Arkadaşın bağlantıyı açıp hesap oluşturduğunda ikinizin özel sohbeti otomatik açılır. Telefonun paylaşım menüsünden bağlantıyı WhatsApp veya SMS ile gönderebilirsin.
+- **Okundu ve yazıyor:** Bir mesajın yanındaki mor çift tik, özel sohbette karşı tarafın, grupta ise mesaj gönderildiğinde grupta olan diğer tüm üyelerin mesajı gördüğünü gösterir. İşaret yalnızca mesaj sohbet ekranında görünürken ve uygulama ön plandayken kaydedilir. Sohbet açıkken karşı taraf yazıyorsa adıyla birlikte “yazıyor” görünür.
+- **Görünüm:** Sohbet listesindeki **Görünüm ayarları** bölümünden arka plan rengini ve yazı boyutunu değiştirin. Ayarlar yalnızca bu cihazda saklanır.
+- **Fotoğraf ve ses:** Sohbetin altındaki fotoğraf düğmesiyle resim seçin veya mikrofonla kayıt başlatıp aynı düğmeyle bitirin. Önizlemeyi kontrol ettikten sonra gönderin. Dosya başına sınır 10 MB, ses kaydı başına sınır 2 dakikadır. Mikrofon için telefon ve tarayıcı izni gerekir.
+
+## Mevcut uygulamayı güncelleme
+
+1. Supabase SQL Editor'de `okundu-yaziyor-guncelleme.sql`, ardından `medya-guncelleme.sql` dosyasını çalıştırın. Her ikisi daha önce uygulanmışsa tekrar çalıştırılabilir. Mevcut hesap ve mesajlar silinmez.
+2. Güncellenmiş uygulama dosyalarını aynı Netlify sitesinin **Production deploys** bölümüne yükleyin. `config.js` dahil tüm uygulama dosyaları pakette bulunmalıdır.
+3. Her iki kullanıcı uygulamayı güncelleyip açmalıdır. Eski uygulama sürümü okundu ve yazıyor bilgisi göndermez.
+
+## Gizlilik ve sınırlar
+
+- Supabase veritabanı kuralları yalnızca sohbet üyelerinin o odanın mesajlarını görmesine izin verir. Kullanıcı araması yalnızca kullanıcı adını ve görünen adı döndürür; e-posta adresleri aranamaz.
+- Mesajlar uçtan uca şifrelenmez; Supabase proje veritabanında saklanır. Hassas bilgi göndermeyin.
+- Fotoğraf ve sesler özel Supabase Storage alanında saklanır; sohbet üyeleri erişebilir. Kullanıcıların cihazlarına iletilen kısa süreli dosya bağlantıları süreleri dolana kadar bağlantıyı bilen kişilerce kullanılabilir. Dosyalar otomatik silinmez ve Supabase depolama/aktarım kotasını kullanır.
+- Mesaj göndermek ve yeni sohbetleri görmek için internet gerekir.
+- Herkesin kullanabilmesi için tek bir yayın adresi ve tek bir Supabase projesi gerekir; bütün kullanıcılar aynı uygulama bağlantısını kullanır. Hesap parolalarını veya `service_role`/`secret` anahtarlarını kimseyle paylaşmayın.

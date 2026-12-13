@@ -1,0 +1,232 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const path = require("node:path");
+
+function createApp() {
+  const elements = new Map();
+  function makeElement() {
+    return {
+      hidden: false,
+      value: "",
+      textContent: "",
+      dataset: {},
+      style: { setProperty() {} },
+      classList: { toggle() {}, add() {}, remove() {} },
+      addEventListener() {},
+      setAttribute() {},
+      append() {},
+      replaceChildren() {},
+      focus() {}
+    };
+  }
+  function element(selector) {
+    if (!elements.has(selector)) {
+      const item = makeElement();
+      item.querySelector = () => element(`${selector}:child`);
+      elements.set(selector, item);
+    }
+    return elements.get(selector);
+  }
+  const document = {
+    visibilityState: "visible",
+    documentElement: makeElement(),
+    createElement: makeElement,
+    querySelector: element,
+    querySelectorAll() { return []; },
+    addEventListener() {}
+  };
+  const window = { setTimeout, clearTimeout, setInterval, clearInterval };
+  class TestUrl extends URL {}
+  TestUrl.createObjectURL = () => "blob:test";
+  TestUrl.revokeObjectURL = () => {};
+  const context = vm.createContext({
+    window, document, navigator: {}, console, URL: TestUrl, Blob, Intl, setTimeout, clearTimeout,
+    crypto: { randomUUID: () => "test-file" }
+  });
+  const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8")
+    .replace(/^startApp\(\);$/m, "");
+  vm.runInContext(`${source}\nthis.testApi = {
+    state, views, isReadByAll, addReadReceipt, queueReadReceipt,
+    flushReadReceipts, noteTyping, stopTyping, applyAppearance,
+    setAttachment, clearAttachment, sendMessage, startRecording
+  };`, context);
+  return { ...context.testApi, document, element, context };
+}
+
+function setupRoom(app, rpc) {
+  app.state.user = { id: "sender" };
+  app.state.currentRoom = { id: "room" };
+  app.state.client = { rpc };
+  app.views.home.hidden = false;
+}
+
+test("direct messages become read only when the recipient has read them", () => {
+  const app = createApp();
+  const message = { id: "m1", sender_id: "sender", created_at: "2026-01-02T00:00:00Z" };
+  app.state.members.set("sender", { joined_at: "2026-01-01T00:00:00Z" });
+  app.state.members.set("friend", { joined_at: "2026-01-01T00:00:00Z" });
+  assert.equal(app.isReadByAll(message), false);
+  app.addReadReceipt({ message_id: "m1", user_id: "sender" });
+  assert.equal(app.isReadByAll(message), false);
+  app.addReadReceipt({ message_id: "m1", user_id: "friend" });
+  assert.equal(app.isReadByAll(message), true);
+});
+
+test("group receipt requires every existing recipient, not members who joined later", () => {
+  const app = createApp();
+  const message = { id: "m1", sender_id: "sender", created_at: "2026-01-02T00:00:00Z" };
+  for (const id of ["sender", "one", "two"]) {
+    app.state.members.set(id, { joined_at: "2026-01-01T00:00:00Z" });
+  }
+  app.state.members.set("later", { joined_at: "2026-01-03T00:00:00Z" });
+  app.addReadReceipt({ message_id: "m1", user_id: "one" });
+  assert.equal(app.isReadByAll(message), false);
+  app.addReadReceipt({ message_id: "m1", user_id: "two" });
+  assert.equal(app.isReadByAll(message), true);
+});
+
+test("read receipts are sent only for the visible active conversation", async () => {
+  const app = createApp();
+  const calls = [];
+  setupRoom(app, async (name, args) => {
+    calls.push({ name, args });
+    return { error: null };
+  });
+  app.document.visibilityState = "hidden";
+  app.queueReadReceipt("m1");
+  assert.equal(app.state.pendingReads.size, 0);
+  app.document.visibilityState = "visible";
+  app.state.pendingReads.add("m1");
+  await app.flushReadReceipts("other-room");
+  assert.equal(calls.length, 0);
+  await app.flushReadReceipts("room");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, "mark_messages_read");
+  assert.deepEqual(Array.from(calls[0].args.p_message_ids), ["m1"]);
+  assert.equal(app.state.reads.get("m1").has("sender"), true);
+});
+
+test("failed read receipt remains queued and surfaces an error", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: { message: "network error" } }));
+  app.state.pendingReads.add("m1");
+  await app.flushReadReceipts("room");
+  assert.equal(app.state.pendingReads.has("m1"), true);
+  assert.match(app.element("#chat-error").textContent, /network error/);
+});
+
+test("typing sends start and stop to the current room, throttling repeated input", async () => {
+  const app = createApp();
+  const calls = [];
+  setupRoom(app, async (name, args) => {
+    calls.push({ name, args });
+    return { error: null };
+  });
+  app.element("#message-input").value = "Merhaba";
+  app.noteTyping();
+  app.noteTyping();
+  app.stopTyping();
+  await app.state.typingRequests;
+  assert.deepEqual(calls.map((call) => call.name), ["set_room_typing", "set_room_typing"]);
+  assert.deepEqual(calls.map((call) => call.args.p_typing), [true, false]);
+  assert.deepEqual(calls.map((call) => call.args.p_room_id), ["room", "room"]);
+});
+
+test("appearance settings apply locally and reject invalid values", () => {
+  const app = createApp();
+  const properties = {};
+  app.document.documentElement.style.setProperty = (name, value) => { properties[name] = value; };
+  app.applyAppearance("#eaf3ff", 150);
+  assert.equal(properties["--chat-background"], "#eaf3ff");
+  assert.equal(properties["--text-scale"], "1.5");
+  assert.equal(app.element("#font-size-value").textContent, "150%");
+  app.applyAppearance("invalid", 900);
+  assert.equal(properties["--chat-background"], "#fdfdff");
+  assert.equal(properties["--text-scale"], "1.2");
+});
+
+test("attachments reject unsupported, empty and oversized files", () => {
+  const app = createApp();
+  assert.throws(() => app.setAttachment(new Blob(["x"], { type: "image/svg+xml" }), "image"), /desteklenmiyor/);
+  assert.throws(() => app.setAttachment(new Blob([], { type: "image/png" }), "image"), /boş/);
+  assert.throws(() => app.setAttachment(new Blob([Buffer.alloc(10 * 1024 * 1024 + 1)], { type: "image/png" }), "image"), /10 MB/);
+  app.setAttachment(new Blob(["image"], { type: "image/png" }), "image");
+  assert.equal(app.state.pendingAttachment.kind, "image");
+  app.clearAttachment();
+  assert.equal(app.state.pendingAttachment, null);
+});
+
+test("media upload creates a message scoped to the sender and room", async () => {
+  const app = createApp();
+  const calls = [];
+  setupRoom(app, async () => ({ error: null }));
+  app.state.client.storage = {
+    from(bucket) {
+      return {
+        async upload(path, blob, options) {
+          calls.push({ bucket, path, size: blob.size, type: options.contentType });
+          return { error: null };
+        }
+      };
+    }
+  };
+  app.state.client.from = (table) => ({
+    async insert(message) {
+      calls.push({ table, ...message });
+      return { error: null };
+    }
+  });
+  const blob = new Blob(["image"], { type: "image/png" });
+  await app.sendMessage("", { blob, kind: "image", mime: "image/png" });
+  assert.equal(calls[0].path, "room/sender/test-file");
+  assert.equal(calls[0].type, "image/png");
+  assert.equal(calls[1].message_kind, "image");
+  assert.equal(calls[1].attachment_path, calls[0].path);
+  assert.equal(calls[1].body, "Fotoğraf");
+});
+
+test("failed uploads do not create a message", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  let inserted = false;
+  app.state.client.storage = {
+    from: () => ({ upload: async () => ({ error: new Error("upload failed") }) })
+  };
+  app.state.client.from = () => ({
+    insert: async () => { inserted = true; return { error: null }; }
+  });
+  const blob = new Blob(["image"], { type: "image/png" });
+  await assert.rejects(app.sendMessage("", { blob, kind: "image", mime: "image/png" }), /upload failed/);
+  assert.equal(inserted, false);
+});
+
+test("recorded audio can be reviewed and microphone tracks are stopped", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  let trackStopped = false;
+  app.context.navigator.mediaDevices = {
+    async getUserMedia() {
+      return { getTracks: () => [{ stop() { trackStopped = true; } }] };
+    }
+  };
+  class Recorder {
+    static isTypeSupported(type) { return type === "audio/webm"; }
+    constructor() { this.state = "inactive"; this.mimeType = "audio/webm"; this.listeners = {}; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    start() { this.state = "recording"; }
+    stop() {
+      this.state = "inactive";
+      this.listeners.dataavailable({ data: new Blob(["audio"], { type: "audio/webm" }) });
+      this.listeners.stop();
+    }
+  }
+  app.context.MediaRecorder = Recorder;
+  await app.startRecording();
+  assert.equal(app.state.recorder.state, "recording");
+  app.state.recorder.stop();
+  assert.equal(trackStopped, true);
+  assert.equal(app.state.pendingAttachment.kind, "audio");
+  assert.equal(app.state.pendingAttachment.mime, "audio/webm");
+});
