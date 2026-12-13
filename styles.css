@@ -259,7 +259,13 @@ input::placeholder, textarea::placeholder { color: #a9adbb; }
 .message-bubble { padding: 10px 13px; border: 1px solid #eeeff5; border-radius: 16px 16px 16px 5px; color: #3a3f51; background: #f5f6fa; font-size: max(16px, calc(14px * var(--text-scale, 1.2))); line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
 .message.mine .message-bubble { border-color: #7657e8; border-radius: 16px 16px 5px 16px; color: white; background: linear-gradient(145deg, #8164ed, #6e4bdd); }
 .message-media { display: block; max-width: min(100%, 300px); max-height: 320px; margin-bottom: 6px; border-radius: 9px; object-fit: contain; }
-audio.message-media { width: min(260px, 100%); height: 40px; }
+.voice-message { display: flex; width: min(230px, 100%); min-width: 180px; min-height: 48px; align-items: center; gap: 10px; padding: 5px 8px; border: 0; border-radius: 12px; color: inherit; background: rgba(118, 87, 232, .09); text-align: left; }
+.message.mine .voice-message { background: rgba(255, 255, 255, .16); }
+.voice-message-icon { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; border-radius: 50%; color: white; background: #7657e8; font-size: 15px; }
+.message.mine .voice-message-icon { color: #7657e8; background: white; }
+.voice-message-label { flex: 1; font-weight: 700; }
+.voice-message-time { font-size: 13px; font-variant-numeric: tabular-nums; }
+.voice-message:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .media-error { display: block; font-size: max(12px, calc(11px * var(--text-scale, 1.2))); }
 .message-time { padding: 0 5px; color: #a5a9b5; font-size: max(12px, calc(8px * var(--text-scale, 1.2))); }
 .message.mine .message-time { text-align: right; }

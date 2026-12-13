@@ -39,7 +39,7 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 - **Arkadaşını bağlantıyla davet et:** **Arkadaşını davet et** düğmesi sana özel bir bağlantı oluşturur. Arkadaşın bağlantıyı açıp hesap oluşturduğunda ikinizin özel sohbeti otomatik açılır. Telefonun paylaşım menüsünden bağlantıyı WhatsApp veya SMS ile gönderebilirsin.
 - **Okundu ve yazıyor:** Bir mesajın yanındaki mor çift tik, özel sohbette karşı tarafın, grupta ise mesaj gönderildiğinde grupta olan diğer tüm üyelerin mesajı gördüğünü gösterir. İşaret yalnızca mesaj sohbet ekranında görünürken ve uygulama ön plandayken kaydedilir. Sohbet açıkken karşı taraf yazıyorsa adıyla birlikte “yazıyor” görünür.
 - **Görünüm:** Sohbet listesindeki **Görünüm ayarları** bölümünden arka plan rengini ve yazı boyutunu değiştirin. Ayarlar yalnızca bu cihazda saklanır.
-- **Fotoğraf ve ses:** Sohbetin altındaki galeri düğmesiyle resim seçin veya kamera düğmesiyle fotoğraf çekin. Telefonun kamera uygulaması destekliyorsa ön ve arka kamera arasında geçiş yapabilirsiniz. Mikrofona dokunarak kayıt başlatıp aynı düğmeyle bitirin. Önizlemeyi kontrol ettikten sonra gönderin. Dosya başına sınır 10 MB, ses kaydı başına sınır 2 dakikadır. Kamera ve mikrofon için cihaz izni gerekebilir.
+- **Fotoğraf ve ses:** Sohbetin altındaki galeri düğmesiyle resim seçin veya kamera düğmesiyle fotoğraf çekin. Telefonun kamera uygulaması destekliyorsa ön ve arka kamera arasında geçiş yapabilirsiniz. Mikrofona dokunarak kayıt başlatıp aynı düğmeyle bitirin. Önizlemeyi kontrol ettikten sonra gönderin; dinlemek veya duraklatmak için sesli mesaja dokunun. Dosya başına sınır 10 MB, ses kaydı başına sınır 2 dakikadır. Kamera ve mikrofon için cihaz izni gerekebilir.
 
 ## Mevcut uygulamayı güncelleme
 

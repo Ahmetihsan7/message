@@ -36,6 +36,7 @@ const state = {
   typingRequests: Promise.resolve(),
   pendingAttachment: null,
   mediaUrls: new Map(),
+  playingAudio: null,
   recorder: null,
   recordingStream: null,
   recordingPending: false,
@@ -697,6 +698,7 @@ function prepareRoomChange() {
       && !window.confirm("Gönderilmemiş ek veya ses kaydı silinecek. Devam edilsin mi?")) {
     return false;
   }
+  if (state.playingAudio) state.playingAudio.pause();
   cancelRecording();
   clearAttachment();
   return true;
@@ -808,20 +810,61 @@ function addMediaToBubble(bubble, message) {
   bubble.append(status);
   const media = document.createElement(message.message_kind === "image" ? "img" : "audio");
   media.className = "message-media";
+  let content = media;
   if (message.message_kind === "image") {
     media.alt = "Sohbette paylaşılan fotoğraf";
     media.loading = "lazy";
   } else {
-    media.controls = true;
     media.preload = "metadata";
-    media.setAttribute("aria-label", "Ses kaydı");
+    media.hidden = true;
+    const player = document.createElement("button");
+    player.type = "button";
+    player.className = "voice-message";
+    player.setAttribute("aria-label", "Ses kaydını oynat");
+    const icon = document.createElement("span");
+    icon.className = "voice-message-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "▶";
+    const label = document.createElement("span");
+    label.className = "voice-message-label";
+    label.textContent = "Ses kaydı";
+    const time = document.createElement("span");
+    time.className = "voice-message-time";
+    time.textContent = "0:00";
+    player.append(icon, label, time, media);
+    player.addEventListener("click", async () => {
+      try {
+        if (media.paused) await media.play();
+        else media.pause();
+      } catch (error) {
+        status.hidden = false;
+        status.textContent = `Ses kaydı oynatılamadı: ${displayError(error)}`;
+      }
+    });
+    media.addEventListener("play", () => {
+      if (state.playingAudio && state.playingAudio !== media) state.playingAudio.pause();
+      state.playingAudio = media;
+      status.hidden = true;
+      icon.textContent = "❚❚";
+      player.setAttribute("aria-label", "Ses kaydını duraklat");
+    });
+    media.addEventListener("pause", () => {
+      if (state.playingAudio === media) state.playingAudio = null;
+      icon.textContent = "▶";
+      player.setAttribute("aria-label", "Ses kaydını oynat");
+    });
+    media.addEventListener("timeupdate", () => {
+      const seconds = Math.floor(media.currentTime);
+      time.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    });
+    content = player;
   }
   let retried = false;
   const load = async (refresh) => {
     try {
       media.src = await getMediaUrl(message.attachment_path, refresh);
       status.hidden = true;
-      if (!media.isConnected && bubble.isConnected) bubble.prepend(media);
+      if (!content.isConnected && bubble.isConnected) bubble.prepend(content);
     } catch (error) {
       status.hidden = false;
       status.textContent = `Dosya yüklenemedi: ${displayError(error)}`;
@@ -855,8 +898,10 @@ function buildMessageElement(message) {
     addMediaToBubble(bubble, message);
   }
   const body = document.createElement("span");
-  body.textContent = message.body;
-  bubble.append(body);
+  if (message.message_kind !== "audio" || !message.attachment_path || message.body !== "Ses kaydı") {
+    body.textContent = message.body;
+    bubble.append(body);
+  }
   const time = document.createElement("time");
   time.className = "message-time";
   time.dateTime = message.created_at;
@@ -876,6 +921,7 @@ function buildMessageElement(message) {
 
 function renderMessages() {
   const container = document.querySelector("#messages");
+  if (state.playingAudio) state.playingAudio.pause();
   if (state.messageObserver) state.messageObserver.disconnect();
   container.replaceChildren();
   if (!state.messages.length) {
@@ -1374,6 +1420,10 @@ document.querySelector("#record-button").addEventListener("click", async () => {
   }
 });
 
+document.querySelector(".send-button").addEventListener("pointerdown", (event) => {
+  if (document.activeElement === document.querySelector("#message-input")) event.preventDefault();
+});
+
 document.querySelector("#message-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -1389,31 +1439,32 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
     return;
   }
   const button = form.querySelector('button[type="submit"]');
+  const submittedText = input.value;
   state.isSending = true;
   button.disabled = true;
-  input.disabled = true;
   document.querySelector("#photo-button").disabled = true;
   document.querySelector("#camera-button").disabled = true;
   document.querySelector("#record-button").disabled = true;
   document.querySelector("#remove-attachment").disabled = true;
   clearNotice("chat-error");
+  stopTyping();
+  input.value = "";
+  input.style.height = "auto";
   try {
     await sendMessage(body, state.pendingAttachment);
-    stopTyping();
-    input.value = "";
-    input.style.height = "auto";
     clearAttachment();
   } catch (error) {
+    input.value = [submittedText, input.value].filter(Boolean).join("\n");
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 130)}px`;
     showNotice("chat-error", displayError(error));
   } finally {
     state.isSending = false;
     button.disabled = false;
-    input.disabled = false;
     document.querySelector("#photo-button").disabled = false;
     document.querySelector("#camera-button").disabled = false;
     document.querySelector("#record-button").disabled = false;
     document.querySelector("#remove-attachment").disabled = false;
-    input.focus();
   }
 });
 

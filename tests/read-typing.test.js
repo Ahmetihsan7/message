@@ -14,12 +14,15 @@ function createApp() {
       files: [],
       dataset: {},
       listeners: {},
+      attributes: {},
+      children: [],
       style: { setProperty() {} },
       classList: { toggle() {}, add() {}, remove() {} },
       addEventListener(type, callback) { this.listeners[type] = callback; },
-      click() { if (this.listeners.click) this.listeners.click({ currentTarget: this }); },
-      setAttribute() {},
-      append() {},
+      click() { if (this.listeners.click) return this.listeners.click({ currentTarget: this }); },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      append(...children) { this.children.push(...children); },
+      prepend(child) { this.children.unshift(child); },
       replaceChildren() {},
       focus() {}
     };
@@ -35,7 +38,15 @@ function createApp() {
   const document = {
     visibilityState: "visible",
     documentElement: makeElement(),
-    createElement: makeElement,
+    createElement(tag) {
+      const item = makeElement();
+      if (tag === "audio") {
+        item.paused = true;
+        item.play = async () => { item.paused = false; item.listeners.play(); };
+        item.pause = () => { item.paused = true; item.listeners.pause(); };
+      }
+      return item;
+    },
     querySelector: element,
     querySelectorAll() { return []; },
     addEventListener() {}
@@ -53,7 +64,7 @@ function createApp() {
   vm.runInContext(`${source}\nthis.testApi = {
     state, views, isReadByAll, addReadReceipt, queueReadReceipt,
     flushReadReceipts, noteTyping, stopTyping, applyAppearance,
-    setAttachment, clearAttachment, sendMessage, startRecording
+    setAttachment, clearAttachment, sendMessage, startRecording, addMediaToBubble
   };`, context);
   return { ...context.testApi, document, element, context };
 }
@@ -135,6 +146,87 @@ test("typing sends start and stop to the current room, throttling repeated input
   assert.deepEqual(calls.map((call) => call.name), ["set_room_typing", "set_room_typing"]);
   assert.deepEqual(calls.map((call) => call.args.p_typing), [true, false]);
   assert.deepEqual(calls.map((call) => call.args.p_room_id), ["room", "room"]);
+});
+
+test("sending keeps the input active and preserves a new draft typed during the request", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  let finishSend;
+  app.state.client.from = () => ({
+    insert: () => new Promise((resolve) => { finishSend = resolve; })
+  });
+  const input = app.element("#message-input");
+  app.document.activeElement = input;
+  input.value = "İlk mesaj";
+  let prevented = false;
+  app.element(".send-button").listeners.pointerdown({ preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  const form = app.element("#message-form");
+  const sending = form.listeners.submit({ currentTarget: form, preventDefault() {} });
+  assert.notEqual(input.disabled, true);
+  assert.equal(input.value, "");
+  input.value = "Yeni mesaj";
+  finishSend({ error: null });
+  await sending;
+  assert.equal(input.value, "Yeni mesaj");
+});
+
+test("a failed send restores the original text without losing the new draft", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  let finishSend;
+  app.state.client.from = () => ({
+    insert: () => new Promise((resolve) => { finishSend = resolve; })
+  });
+  const input = app.element("#message-input");
+  input.value = "İlk mesaj";
+  const form = app.element("#message-form");
+  const sending = form.listeners.submit({ currentTarget: form, preventDefault() {} });
+  input.value = "Yeni mesaj";
+  finishSend({ error: new Error("network error") });
+  await sending;
+  assert.equal(input.value, "İlk mesaj\nYeni mesaj");
+  assert.match(app.element("#chat-error").textContent, /network error/);
+});
+
+test("voice messages play and pause on tap, and starting another pauses the first", async () => {
+  const app = createApp();
+  app.state.client = { storage: { from: () => ({
+    createSignedUrl: async () => ({ data: { signedUrl: "https://example.test/audio" }, error: null })
+  }) } };
+  const firstBubble = app.document.createElement("div");
+  const secondBubble = app.document.createElement("div");
+  firstBubble.isConnected = secondBubble.isConnected = true;
+  app.addMediaToBubble(firstBubble, { message_kind: "audio", attachment_path: "first" });
+  app.addMediaToBubble(secondBubble, { message_kind: "audio", attachment_path: "second" });
+  await new Promise(setImmediate);
+  const first = firstBubble.children[0];
+  const second = secondBubble.children[0];
+  const firstAudio = first.children[3];
+  await first.click();
+  assert.equal(firstAudio.paused, false);
+  assert.equal(first.attributes["aria-label"], "Ses kaydını duraklat");
+  await second.click();
+  assert.equal(firstAudio.paused, true);
+  assert.equal(first.attributes["aria-label"], "Ses kaydını oynat");
+  await second.click();
+  assert.equal(second.children[3].paused, true);
+});
+
+test("voice playback errors are shown to the user", async () => {
+  const app = createApp();
+  app.state.client = { storage: { from: () => ({
+    createSignedUrl: async () => ({ data: { signedUrl: "https://example.test/audio" }, error: null })
+  }) } };
+  const bubble = app.document.createElement("div");
+  bubble.isConnected = true;
+  app.addMediaToBubble(bubble, { message_kind: "audio", attachment_path: "first" });
+  await new Promise(setImmediate);
+  const player = bubble.children[0];
+  player.children[3].play = async () => { throw new Error("playback failed"); };
+  await player.click();
+  assert.match(bubble.children[1].textContent, /playback failed/);
+  assert.equal(bubble.children[1].hidden, false);
 });
 
 test("appearance settings apply locally and reject invalid values", () => {
