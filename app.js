@@ -1,0 +1,1519 @@
+const CONFIG_KEY = "yanyana.supabase-config";
+const PENDING_PROFILE_KEY = "yanyana.pending-profile";
+const REFERRAL_KEY = "yanyana.pending-referral";
+const APPEARANCE_KEY = "yanyana.appearance";
+const USERNAME_PATTERN = /^[a-z0-9_]{3,24}$/;
+const MEDIA_BUCKET = "yanyana-chat-media";
+const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
+const MAX_RECORDING_SECONDS = 120;
+const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const AUDIO_TYPES = new Set(["audio/webm", "audio/ogg", "audio/mp4"]);
+const BACKGROUNDS = new Set(["#fdfdff", "#f3edff", "#e7f5ef", "#eaf3ff", "#fff1ed", "#fff7df"]);
+
+const views = {
+  setup: document.querySelector("#setup-view"),
+  auth: document.querySelector("#auth-view"),
+  profile: document.querySelector("#profile-view"),
+  home: document.querySelector("#home-view")
+};
+
+const state = {
+  client: null,
+  user: null,
+  profile: null,
+  currentRoom: null,
+  members: new Map(),
+  messages: [],
+  reads: new Map(),
+  pendingReads: new Set(),
+  readTimer: null,
+  messageObserver: null,
+  typingUsers: new Map(),
+  typingExpiryTimer: null,
+  typingStopTimer: null,
+  lastTypingSent: 0,
+  typingActiveRoom: null,
+  typingRequests: Promise.resolve(),
+  pendingAttachment: null,
+  mediaUrls: new Map(),
+  recorder: null,
+  recordingStream: null,
+  recordingPending: false,
+  recordingTimer: null,
+  recordingGeneration: 0,
+  isSending: false,
+  inboxSubscription: null,
+  selectedUsers: new Map(),
+  groupMode: false,
+  searchTimer: null,
+  searchSequence: 0,
+  referralHandled: false,
+  toastTimer: null
+};
+
+function showView(name) {
+  Object.entries(views).forEach(([key, element]) => {
+    element.hidden = key !== name;
+  });
+  if (name === "home") document.querySelector("#user-search").focus({ preventScroll: true });
+}
+
+function showNotice(id, message, kind) {
+  const notice = document.querySelector(`#${id}`);
+  notice.textContent = message;
+  notice.classList.toggle("notice-success", kind === "success");
+  notice.hidden = false;
+}
+
+function clearNotice(id) {
+  const notice = document.querySelector(`#${id}`);
+  notice.textContent = "";
+  notice.classList.remove("notice-success");
+  notice.hidden = true;
+}
+
+function showToast(message) {
+  const toast = document.querySelector("#toast");
+  toast.textContent = message;
+  toast.hidden = false;
+  window.clearTimeout(state.toastTimer);
+  state.toastTimer = window.setTimeout(() => {
+    toast.hidden = true;
+  }, 2800);
+}
+
+function setBusy(form, busy, busyText) {
+  const button = form.querySelector('button[type="submit"]');
+  if (!button.dataset.originalText) button.dataset.originalText = button.textContent;
+  button.disabled = busy;
+  button.textContent = busy ? busyText : button.dataset.originalText;
+}
+
+function displayError(error) {
+  const message = error && error.message ? error.message : "Beklenmeyen bir hata oluştu.";
+  const normalized = message.toLowerCase();
+  if (normalized.includes("failed to fetch")) {
+    return "Bağlantı kurulamadı. İnternetinizi ve Supabase proje ayarlarınızı kontrol edin.";
+  }
+  if (normalized.includes("username") || normalized.includes("profiles_username")) {
+    return "Bu kullanıcı adı alınmış veya biçimi hatalı. Başka bir kullanıcı adı deneyin.";
+  }
+  if (normalized.includes("invalid login credentials")) {
+    return "E-posta veya şifre hatalı.";
+  }
+  if (normalized.includes("email not confirmed")) {
+    return "Devam etmek için e-posta adresinize gönderilen doğrulama bağlantısına dokunun.";
+  }
+  if (normalized.includes("search query")) {
+    return "Aramak için en az 2 harf yazın.";
+  }
+  return message;
+}
+
+function isValidConfig(url, key) {
+  try {
+    const parsedUrl = new URL(url);
+    return parsedUrl.protocol === "https:" && parsedUrl.hostname.endsWith(".supabase.co") && key.length > 10;
+  } catch {
+    return false;
+  }
+}
+
+function usernameValue(value) {
+  return value.trim().replace(/^@/, "").toLowerCase();
+}
+
+function createAvatar(label, className) {
+  const avatar = document.createElement("div");
+  avatar.className = className;
+  avatar.textContent = (label || "Y").trim().charAt(0).toLocaleUpperCase("tr-TR");
+  return avatar;
+}
+
+function normalizeRpcRow(data) {
+  return Array.isArray(data) ? data[0] : data;
+}
+
+function applyAppearance(background, fontSize) {
+  const color = BACKGROUNDS.has(background) ? background : "#fdfdff";
+  const size = Number(fontSize);
+  const percent = Number.isFinite(size) && size >= 100 && size <= 160 && size % 10 === 0 ? size : 120;
+  document.documentElement.style.setProperty("--chat-background", color);
+  document.documentElement.style.setProperty("--text-scale", String(percent / 100));
+  document.querySelector("#chat-background").value = color;
+  document.querySelector("#font-size").value = String(percent);
+  document.querySelector("#font-size-value").textContent = `${percent}%`;
+}
+
+function saveAppearance() {
+  const background = document.querySelector("#chat-background").value;
+  const fontSize = Number(document.querySelector("#font-size").value);
+  applyAppearance(background, fontSize);
+  localStorage.setItem(APPEARANCE_KEY, JSON.stringify({ background, fontSize }));
+}
+
+function loadAppearance() {
+  let settings = null;
+  try {
+    settings = JSON.parse(localStorage.getItem(APPEARANCE_KEY) || "null");
+  } catch {
+    localStorage.removeItem(APPEARANCE_KEY);
+  }
+  applyAppearance(settings?.background, settings?.fontSize);
+}
+
+async function connectToSupabase(config) {
+  if (!window.supabase || !window.supabase.createClient) {
+    throw new Error("Supabase bağlantı kütüphanesi yüklenemedi. İnternet bağlantınızı kontrol edip sayfayı yenileyin.");
+  }
+  state.client = window.supabase.createClient(config.url, config.key);
+  const { data, error } = await state.client.auth.getSession();
+  if (error) throw error;
+  if (!data.session) {
+    switchAuthTab("signup");
+    showView("auth");
+    return;
+  }
+  state.user = data.session.user;
+  await enterApp();
+}
+
+async function enterApp() {
+  const { data: profile, error } = await state.client
+    .from("profiles")
+    .select("user_id, username, display_name")
+    .eq("user_id", state.user.id)
+    .maybeSingle();
+  if (error) throw error;
+
+  if (profile) {
+    state.profile = profile;
+  } else {
+    let pendingProfile = null;
+    try {
+      pendingProfile = JSON.parse(localStorage.getItem(PENDING_PROFILE_KEY) || "null");
+    } catch (parseError) {
+      localStorage.removeItem(PENDING_PROFILE_KEY);
+    }
+    if (
+      pendingProfile
+      && pendingProfile.email?.toLowerCase() === state.user.email?.toLowerCase()
+      && USERNAME_PATTERN.test(pendingProfile.username)
+    ) {
+      state.profile = await saveProfile(pendingProfile.display_name, pendingProfile.username);
+      localStorage.removeItem(PENDING_PROFILE_KEY);
+    } else {
+      if (pendingProfile) localStorage.removeItem(PENDING_PROFILE_KEY);
+      showView("profile");
+      return;
+    }
+  }
+
+  updateProfileHeader();
+  showView("home");
+  try {
+    await loadConversations();
+  } catch (loadError) {
+    showNotice("home-error", displayError(loadError));
+  }
+  subscribeToInbox();
+  await openReferralChat();
+}
+
+async function saveProfile(displayName, username) {
+  const profile = {
+    user_id: state.user.id,
+    username: usernameValue(username),
+    display_name: displayName.trim()
+  };
+  const { data, error } = await state.client
+    .from("profiles")
+    .upsert(profile, { onConflict: "user_id" })
+    .select("user_id, username, display_name")
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+function updateProfileHeader() {
+  document.querySelector("#profile-display-name").textContent = state.profile.display_name;
+  document.querySelector("#profile-handle").textContent = `@${state.profile.username}`;
+  document.querySelector("#profile-avatar").textContent = state.profile.display_name.trim().charAt(0).toLocaleUpperCase("tr-TR");
+}
+
+async function openReferralChat() {
+  if (state.referralHandled) return;
+  const referralUsername = usernameValue(
+    new URL(window.location.href).searchParams.get("ref")
+    || localStorage.getItem(REFERRAL_KEY)
+    || ""
+  );
+  if (!USERNAME_PATTERN.test(referralUsername)) return;
+  state.referralHandled = true;
+  localStorage.removeItem(REFERRAL_KEY);
+
+  const { data, error } = await state.client.rpc("search_users", { p_query: referralUsername });
+  if (error) {
+    showNotice("home-error", displayError(error));
+    return;
+  }
+  const inviter = data.find((person) => person.username === referralUsername);
+  if (!inviter) {
+    showNotice("home-error", "Davet bağlantısını gönderen hesap bulunamadı. Kullanıcı adını aratıp sohbet başlatabilirsin.");
+    return;
+  }
+  await startDirectChat(inviter.user_id);
+}
+
+async function loadConversations() {
+  if (!state.user || !state.client) return;
+  const list = document.querySelector("#conversation-list");
+  list.replaceChildren();
+  document.querySelector("#empty-conversations").hidden = true;
+
+  const { data: memberships, error: membershipsError } = await state.client
+    .from("room_members")
+    .select("room_id")
+    .eq("user_id", state.user.id);
+  if (membershipsError) throw membershipsError;
+  if (!memberships.length) {
+    document.querySelector("#empty-conversations").hidden = false;
+    return;
+  }
+
+  const roomIds = memberships.map((membership) => membership.room_id);
+  const [roomsResult, membersResult, messagesResult] = await Promise.all([
+    state.client.from("rooms").select("id, chat_type, name, invite_code, created_at").in("id", roomIds),
+    state.client.from("room_members").select("room_id, user_id, display_name").in("room_id", roomIds),
+    state.client.from("messages").select("room_id, body, created_at").in("room_id", roomIds).order("created_at", { ascending: false }).limit(500)
+  ]);
+  if (roomsResult.error) throw roomsResult.error;
+  if (membersResult.error) throw membersResult.error;
+  if (messagesResult.error) throw messagesResult.error;
+
+  const membersByRoom = new Map();
+  membersResult.data.forEach((member) => {
+    if (!membersByRoom.has(member.room_id)) membersByRoom.set(member.room_id, []);
+    membersByRoom.get(member.room_id).push(member);
+  });
+  const latestMessageByRoom = new Map();
+  messagesResult.data.forEach((message) => {
+    if (!latestMessageByRoom.has(message.room_id)) latestMessageByRoom.set(message.room_id, message);
+  });
+
+  document.querySelector("#join-by-code-button").addEventListener("click", () => {
+    const form = document.querySelector("#join-code-form");
+    form.hidden = !form.hidden;
+    if (!form.hidden) document.querySelector("#invite-code").focus();
+  });
+
+  document.querySelector("#join-code-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    setBusy(form, true, "Katılınıyor…");
+    try {
+      await joinGroup(document.querySelector("#invite-code").value);
+    } catch (error) {
+      showNotice("home-error", displayError(error));
+    } finally {
+      setBusy(form, false);
+    }
+  });
+
+  roomsResult.data.sort((a, b) => {
+    const aTime = latestMessageByRoom.get(a.id)?.created_at || a.created_at;
+    const bTime = latestMessageByRoom.get(b.id)?.created_at || b.created_at;
+    return new Date(bTime) - new Date(aTime);
+  });
+
+  roomsResult.data.forEach((room) => {
+    const members = membersByRoom.get(room.id) || [];
+    const otherMembers = members.filter((member) => member.user_id !== state.user.id);
+    const title = room.chat_type === "group"
+      ? (room.name || "Grup sohbeti")
+      : (otherMembers[0]?.display_name || "Özel sohbet");
+    const latestMessage = latestMessageByRoom.get(room.id);
+    const preview = latestMessage
+      ? `${latestMessage.sender_id === state.user.id ? "Sen: " : ""}${latestMessage.body}`
+      : (room.chat_type === "group" ? `${members.length} kişi` : "Sohbete başla");
+    const button = document.createElement("button");
+    button.className = `conversation-item${state.currentRoom?.id === room.id ? " selected" : ""}`;
+    button.type = "button";
+    button.append(createAvatar(title, `avatar conversation-avatar${room.chat_type === "group" ? " group-avatar" : ""}`));
+    const copy = document.createElement("span");
+    copy.className = "conversation-copy";
+    const name = document.createElement("strong");
+    name.textContent = title;
+    const lastMessage = document.createElement("span");
+    lastMessage.textContent = preview;
+    copy.append(name, lastMessage);
+    const time = document.createElement("time");
+    time.textContent = latestMessage ? formatTime(latestMessage.created_at) : "";
+    button.append(copy, time);
+    button.addEventListener("click", () => openRoom(room));
+    list.append(button);
+  });
+}
+
+async function searchUsers(query) {
+  const term = usernameValue(query);
+  const results = document.querySelector("#search-results");
+  const searchSequence = ++state.searchSequence;
+  results.replaceChildren();
+  if (term.length < 2) return;
+
+  const { data, error } = await state.client.rpc("search_users", { p_query: term });
+  if (searchSequence !== state.searchSequence) return;
+  if (error) throw error;
+  if (!data.length) {
+    const empty = document.createElement("p");
+    empty.className = "search-empty";
+    empty.textContent = "Bu kullanıcı adıyla kimse bulunamadı.";
+    results.append(empty);
+    return;
+  }
+  data.forEach((person) => {
+    const button = document.createElement("button");
+    button.className = "search-person";
+    button.type = "button";
+    button.setAttribute("role", "listitem");
+    button.append(createAvatar(person.display_name, "avatar search-avatar"));
+    const copy = document.createElement("span");
+    copy.className = "search-person-copy";
+    const name = document.createElement("strong");
+    name.textContent = person.display_name;
+    const handle = document.createElement("span");
+    handle.textContent = `@${person.username}`;
+    copy.append(name, handle);
+    const action = document.createElement("span");
+    action.className = "search-person-action";
+    action.textContent = state.groupMode
+      ? (state.selectedUsers.has(person.user_id) ? "✓" : "+")
+      : "↗";
+    button.append(copy, action);
+    button.addEventListener("click", () => {
+      if (state.groupMode) toggleSelectedUser(person);
+      else startDirectChat(person.user_id).catch((error) => showNotice("home-error", displayError(error)));
+    });
+    results.append(button);
+  });
+}
+
+function toggleSelectedUser(person) {
+  if (state.selectedUsers.has(person.user_id)) state.selectedUsers.delete(person.user_id);
+  else state.selectedUsers.set(person.user_id, person);
+  renderSelectedUsers();
+  searchUsers(document.querySelector("#user-search").value).catch((error) => {
+    showNotice("home-error", displayError(error));
+  });
+}
+
+function renderSelectedUsers() {
+  const container = document.querySelector("#group-selected");
+  container.replaceChildren();
+  state.selectedUsers.forEach((person) => {
+    const chip = document.createElement("span");
+    chip.className = "selected-chip";
+    chip.textContent = `@${person.username}`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.setAttribute("aria-label", `${person.display_name} kişisini gruptan çıkar`);
+    remove.textContent = "×";
+    remove.addEventListener("click", () => {
+      state.selectedUsers.delete(person.user_id);
+      renderSelectedUsers();
+      searchUsers(document.querySelector("#user-search").value).catch((error) => {
+        showNotice("home-error", displayError(error));
+      });
+    });
+    chip.append(remove);
+    container.append(chip);
+  });
+}
+
+async function startDirectChat(userId) {
+  clearNotice("home-error");
+  const { data, error } = await state.client.rpc("create_direct_chat", { p_user_id: userId });
+  if (error) {
+    showNotice("home-error", displayError(error));
+    return;
+  }
+  const room = normalizeRpcRow(data);
+  if (!room || !room.room_id) {
+    showNotice("home-error", "Sohbet açılamadı. Lütfen tekrar deneyin.");
+    return;
+  }
+  const { data: roomData, error: roomError } = await state.client
+    .from("rooms")
+    .select("id, chat_type, name, invite_code, created_at")
+    .eq("id", room.room_id)
+    .single();
+  if (roomError) {
+    showNotice("home-error", displayError(roomError));
+    return;
+  }
+  await loadConversations();
+  await openRoom(roomData);
+  document.querySelector("#user-search").value = "";
+  document.querySelector("#search-results").replaceChildren();
+  document.querySelector("#clear-search").hidden = true;
+}
+
+async function createGroup(name) {
+  const userIds = Array.from(state.selectedUsers.keys());
+  if (!userIds.length) throw new Error("Grup oluşturmak için en az bir arkadaş seçin.");
+  const { data, error } = await state.client.rpc("create_group_chat", {
+    p_name: name.trim(),
+    p_user_ids: userIds
+  });
+  if (error) throw error;
+  const room = normalizeRpcRow(data);
+  if (!room || !room.room_id) throw new Error("Grup oluşturuldu ancak oda bilgisi alınamadı.");
+  const { data: roomData, error: roomError } = await state.client
+    .from("rooms")
+    .select("id, chat_type, name, invite_code, created_at")
+    .eq("id", room.room_id)
+    .single();
+  if (roomError) throw roomError;
+  state.selectedUsers.clear();
+  state.groupMode = false;
+  document.querySelector("#group-builder").hidden = true;
+  document.querySelector("#group-form").reset();
+  document.querySelector("#user-search").value = "";
+  document.querySelector("#search-results").replaceChildren();
+  document.querySelector("#clear-search").hidden = true;
+  await loadConversations();
+  await openRoom(roomData);
+  showToast("Grubunuz hazır. Sohbete hoş geldiniz!");
+}
+
+async function joinGroup(inviteCode) {
+  const { data, error } = await state.client.rpc("join_room", {
+    p_invite_code: inviteCode.trim().toLowerCase()
+  });
+  if (error) throw error;
+  const room = normalizeRpcRow(data);
+  if (!room || !room.room_id) throw new Error("Bu davet koduyla bir grup bulunamadı.");
+  const { data: roomData, error: roomError } = await state.client
+    .from("rooms")
+    .select("id, chat_type, name, invite_code, created_at")
+    .eq("id", room.room_id)
+    .single();
+  if (roomError) throw roomError;
+  document.querySelector("#join-code-form").reset();
+  document.querySelector("#join-code-form").hidden = true;
+  await loadConversations();
+  await openRoom(roomData);
+  showToast("Gruba katıldın.");
+}
+
+function formatTime(value) {
+  const date = new Date(value);
+  const today = new Date();
+  if (date.toDateString() === today.toDateString()) {
+    return new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" }).format(date);
+  }
+  return new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short" }).format(date);
+}
+
+function formatMessageTime(value) {
+  return new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+}
+
+function addReadReceipt(receipt) {
+  if (!state.reads.has(receipt.message_id)) state.reads.set(receipt.message_id, new Set());
+  state.reads.get(receipt.message_id).add(receipt.user_id);
+}
+
+function isReadByAll(message) {
+  const recipients = Array.from(state.members.entries())
+    .filter(([id, member]) => id !== message.sender_id
+      && new Date(member.joined_at) <= new Date(message.created_at));
+  const readers = state.reads.get(message.id);
+  return recipients.length > 0 && recipients.every(([id]) => readers?.has(id));
+}
+
+function updateReadIndicators() {
+  document.querySelectorAll(".message[data-message-id]").forEach((element) => {
+    const message = state.messages.find((item) => item.id === element.dataset.messageId);
+    const indicator = element.querySelector(".read-indicator");
+    if (indicator && message) indicator.hidden = !isReadByAll(message);
+  });
+}
+
+async function flushReadReceipts(roomId) {
+  if (state.currentRoom?.id !== roomId || document.visibilityState !== "visible" || views.home.hidden) return;
+  const ids = Array.from(state.pendingReads);
+  state.pendingReads.clear();
+  if (!ids.length) return;
+  const { error } = await state.client.rpc("mark_messages_read", {
+    p_room_id: roomId,
+    p_message_ids: ids
+  });
+  if (error) {
+    if (state.currentRoom?.id === roomId && state.user) {
+      showNotice("chat-error", `Okundu bilgisi gönderilemedi: ${displayError(error)}`);
+      ids.forEach((id) => state.pendingReads.add(id));
+    }
+    return;
+  }
+  if (state.currentRoom?.id === roomId) {
+    ids.forEach((id) => addReadReceipt({ message_id: id, user_id: state.user.id }));
+  }
+}
+
+function queueReadReceipt(messageId) {
+  if (!state.currentRoom || document.visibilityState !== "visible" || views.home.hidden
+      || state.reads.get(messageId)?.has(state.user.id)) return;
+  state.pendingReads.add(messageId);
+  window.clearTimeout(state.readTimer);
+  const roomId = state.currentRoom.id;
+  state.readTimer = window.setTimeout(() => {
+    flushReadReceipts(roomId).catch((error) => showNotice("chat-error", displayError(error)));
+  }, 200);
+}
+
+function observeVisibleMessages() {
+  if (state.messageObserver) state.messageObserver.disconnect();
+  if (!state.currentRoom || document.visibilityState !== "visible" || views.home.hidden) return;
+  state.messageObserver = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) queueReadReceipt(entry.target.dataset.messageId);
+    });
+  }, { root: document.querySelector("#messages"), threshold: 0.01 });
+  document.querySelectorAll(".message.incoming[data-message-id]").forEach((element) => {
+    state.messageObserver.observe(element);
+  });
+}
+
+function updateTypingIndicator() {
+  const now = Date.now();
+  for (const [userId, expiresAt] of state.typingUsers) {
+    if (expiresAt <= now) state.typingUsers.delete(userId);
+  }
+  const indicator = document.querySelector("#typing-indicator");
+  const names = Array.from(state.typingUsers.keys())
+    .map((userId) => state.members.get(userId)?.display_name || "Birisi");
+  indicator.hidden = names.length === 0;
+  indicator.textContent = names.length === 1 ? `${names[0]} yazıyor…` : `${names.length} kişi yazıyor…`;
+  window.clearTimeout(state.typingExpiryTimer);
+  if (names.length) {
+    const nextExpiry = Math.min(...state.typingUsers.values());
+    state.typingExpiryTimer = window.setTimeout(updateTypingIndicator, Math.max(0, nextExpiry - now));
+  }
+}
+
+function sendTypingState(roomId, typing) {
+  state.typingRequests = state.typingRequests.then(async () => {
+    const { error } = await state.client.rpc("set_room_typing", {
+      p_room_id: roomId,
+      p_typing: typing
+    });
+    if (error) throw error;
+  }).catch((error) => {
+    if (state.currentRoom?.id === roomId) {
+      showNotice("chat-error", `Yazıyor bilgisi gönderilemedi: ${displayError(error)}`);
+    } else {
+      console.error("Yazıyor bilgisi gönderilemedi:", error);
+    }
+  });
+}
+
+function stopTyping() {
+  window.clearTimeout(state.typingStopTimer);
+  if (state.typingActiveRoom) sendTypingState(state.typingActiveRoom, false);
+  state.typingActiveRoom = null;
+  state.lastTypingSent = 0;
+}
+
+function noteTyping() {
+  if (!state.currentRoom || document.visibilityState !== "visible") return;
+  if (!document.querySelector("#message-input").value.trim()) {
+    stopTyping();
+    return;
+  }
+  const roomId = state.currentRoom.id;
+  const now = Date.now();
+  if (state.typingActiveRoom !== roomId || now - state.lastTypingSent >= 1500) {
+    state.typingActiveRoom = roomId;
+    state.lastTypingSent = now;
+    sendTypingState(roomId, true);
+  }
+  window.clearTimeout(state.typingStopTimer);
+  state.typingStopTimer = window.setTimeout(stopTyping, 2500);
+}
+
+function clearAttachment() {
+  if (state.pendingAttachment?.previewUrl) URL.revokeObjectURL(state.pendingAttachment.previewUrl);
+  state.pendingAttachment = null;
+  document.querySelector("#attachment-content").replaceChildren();
+  document.querySelector("#attachment-preview").hidden = true;
+  document.querySelector("#photo-input").value = "";
+}
+
+function setAttachment(blob, kind) {
+  const mime = blob.type.split(";")[0].toLowerCase();
+  const allowed = kind === "image" ? IMAGE_TYPES : AUDIO_TYPES;
+  if (!allowed.has(mime)) throw new Error("Bu dosya türü desteklenmiyor.");
+  if (!blob.size || blob.size > MAX_MEDIA_BYTES) {
+    throw new Error("Dosya boş olamaz veya 10 MB boyutunu geçemez.");
+  }
+  if (state.pendingAttachment) throw new Error("Yeni dosya eklemeden önce mevcut eki kaldırın.");
+  const previewUrl = URL.createObjectURL(blob);
+  state.pendingAttachment = { blob, kind, mime, previewUrl };
+  const preview = document.createElement(kind === "image" ? "img" : "audio");
+  preview.src = previewUrl;
+  if (kind === "image") preview.alt = "Gönderilecek fotoğraf";
+  else {
+    preview.controls = true;
+    preview.setAttribute("aria-label", "Gönderilecek ses kaydı");
+  }
+  document.querySelector("#attachment-content").replaceChildren(preview);
+  document.querySelector("#attachment-preview").hidden = false;
+}
+
+function cancelRecording() {
+  state.recordingGeneration += 1;
+  state.recordingPending = false;
+  window.clearInterval(state.recordingTimer);
+  if (state.recorder && state.recorder.state !== "inactive") state.recorder.stop();
+  if (state.recordingStream) state.recordingStream.getTracks().forEach((track) => track.stop());
+  state.recorder = null;
+  state.recordingStream = null;
+  document.querySelector("#recording-status").hidden = true;
+  const button = document.querySelector("#record-button");
+  button.classList.remove("recording");
+  button.setAttribute("aria-label", "Ses kaydı başlat");
+  button.title = "Ses kaydı başlat";
+}
+
+function prepareRoomChange() {
+  if (state.isSending) {
+    showNotice("chat-error", "Dosya gönderiliyor; lütfen bitmesini bekleyin.");
+    return false;
+  }
+  if ((state.pendingAttachment || state.recorder || state.recordingStream || state.recordingPending)
+      && !window.confirm("Gönderilmemiş ek veya ses kaydı silinecek. Devam edilsin mi?")) {
+    return false;
+  }
+  cancelRecording();
+  clearAttachment();
+  return true;
+}
+
+async function startRecording() {
+  if (!state.currentRoom || state.isSending) return;
+  if (state.pendingAttachment) throw new Error("Ses kaydı başlamadan önce mevcut eki kaldırın.");
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+    throw new Error("Bu tarayıcı ses kaydını desteklemiyor. Uygulamayı HTTPS üzerinden Chrome ile açın.");
+  }
+  const supportedType = ["audio/webm", "audio/ogg", "audio/mp4"]
+    .find((type) => MediaRecorder.isTypeSupported(type));
+  if (!supportedType) throw new Error("Bu telefonda desteklenen bir ses kayıt biçimi bulunamadı.");
+
+  const generation = ++state.recordingGeneration;
+  const roomId = state.currentRoom.id;
+  state.recordingPending = true;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } finally {
+    if (state.recordingGeneration === generation) state.recordingPending = false;
+  }
+  if (state.recordingGeneration !== generation || state.currentRoom?.id !== roomId) {
+    stream.getTracks().forEach((track) => track.stop());
+    return;
+  }
+  let recorder;
+  try {
+    recorder = new MediaRecorder(stream, { mimeType: supportedType, audioBitsPerSecond: 64000 });
+  } catch (error) {
+    stream.getTracks().forEach((track) => track.stop());
+    throw error;
+  }
+  const chunks = [];
+  let totalBytes = 0;
+  let recordingError = null;
+  state.recordingStream = stream;
+  state.recorder = recorder;
+  recorder.addEventListener("dataavailable", (event) => {
+    if (event.data.size) {
+      chunks.push(event.data);
+      totalBytes += event.data.size;
+      if (totalBytes > MAX_MEDIA_BYTES && recorder.state !== "inactive") {
+        recordingError = "Ses kaydı 10 MB sınırını aştı.";
+        recorder.stop();
+      }
+    }
+  });
+  recorder.addEventListener("error", () => {
+    recordingError = "Ses kaydı sırasında bir hata oluştu.";
+  });
+  recorder.addEventListener("stop", () => {
+    stream.getTracks().forEach((track) => track.stop());
+    if (state.recordingGeneration !== generation) return;
+    window.clearInterval(state.recordingTimer);
+    state.recorder = null;
+    state.recordingStream = null;
+    document.querySelector("#recording-status").hidden = true;
+    const button = document.querySelector("#record-button");
+    button.classList.remove("recording");
+    button.setAttribute("aria-label", "Ses kaydı başlat");
+    button.title = "Ses kaydı başlat";
+    if (recordingError) {
+      showNotice("chat-error", recordingError);
+      return;
+    }
+    try {
+      setAttachment(new Blob(chunks, { type: recorder.mimeType || supportedType }), "audio");
+    } catch (error) {
+      showNotice("chat-error", displayError(error));
+    }
+  });
+  try {
+    recorder.start(1000);
+  } catch (error) {
+    cancelRecording();
+    throw error;
+  }
+  const startedAt = Date.now();
+  const button = document.querySelector("#record-button");
+  button.classList.add("recording");
+  button.setAttribute("aria-label", "Ses kaydını bitir");
+  button.title = "Ses kaydını bitir";
+  document.querySelector("#recording-time").textContent = "00:00";
+  document.querySelector("#recording-status").hidden = false;
+  state.recordingTimer = window.setInterval(() => {
+    const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+    document.querySelector("#recording-time").textContent = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
+    if (elapsed >= MAX_RECORDING_SECONDS && recorder.state !== "inactive") recorder.stop();
+  }, 1000);
+}
+
+async function getMediaUrl(path, refresh = false) {
+  const cached = state.mediaUrls.get(path);
+  if (!refresh && cached && cached.expiresAt > Date.now()) return cached.url;
+  const { data, error } = await state.client.storage.from(MEDIA_BUCKET).createSignedUrl(path, 600);
+  if (error) throw error;
+  if (!data?.signedUrl) throw new Error("Dosya bağlantısı alınamadı.");
+  state.mediaUrls.set(path, { url: data.signedUrl, expiresAt: Date.now() + 8 * 60 * 1000 });
+  return data.signedUrl;
+}
+
+function addMediaToBubble(bubble, message) {
+  const status = document.createElement("span");
+  status.className = "media-error";
+  status.textContent = "Dosya yükleniyor…";
+  bubble.append(status);
+  const media = document.createElement(message.message_kind === "image" ? "img" : "audio");
+  media.className = "message-media";
+  if (message.message_kind === "image") {
+    media.alt = "Sohbette paylaşılan fotoğraf";
+    media.loading = "lazy";
+  } else {
+    media.controls = true;
+    media.preload = "metadata";
+    media.setAttribute("aria-label", "Ses kaydı");
+  }
+  let retried = false;
+  const load = async (refresh) => {
+    try {
+      media.src = await getMediaUrl(message.attachment_path, refresh);
+      status.hidden = true;
+      if (!media.isConnected && bubble.isConnected) bubble.prepend(media);
+    } catch (error) {
+      status.hidden = false;
+      status.textContent = `Dosya yüklenemedi: ${displayError(error)}`;
+    }
+  };
+  media.addEventListener("error", () => {
+    if (!retried) {
+      retried = true;
+      load(true);
+    } else {
+      status.hidden = false;
+      status.textContent = "Dosya açılamadı. Sohbeti yeniden açıp tekrar deneyin.";
+    }
+  });
+  load(false);
+}
+
+function buildMessageElement(message) {
+  const wrapper = document.createElement("article");
+  wrapper.className = `message${message.sender_id === state.user.id ? " mine" : " incoming"}`;
+  wrapper.dataset.messageId = message.id;
+  if (state.currentRoom?.chat_type === "group" && message.sender_id !== state.user.id) {
+    const author = document.createElement("span");
+    author.className = "message-author";
+    author.textContent = state.members.get(message.sender_id)?.display_name || "Katılımcı";
+    wrapper.append(author);
+  }
+  const bubble = document.createElement("div");
+  bubble.className = "message-bubble";
+  if ((message.message_kind === "image" || message.message_kind === "audio") && message.attachment_path) {
+    addMediaToBubble(bubble, message);
+  }
+  const body = document.createElement("span");
+  body.textContent = message.body;
+  bubble.append(body);
+  const time = document.createElement("time");
+  time.className = "message-time";
+  time.dateTime = message.created_at;
+  time.textContent = formatMessageTime(message.created_at);
+  wrapper.append(bubble, time);
+  if (message.sender_id === state.user.id) {
+    const indicator = document.createElement("span");
+    indicator.className = "read-indicator";
+    indicator.textContent = " ✓✓";
+    indicator.setAttribute("aria-label", "Okundu");
+    indicator.title = "Okundu";
+    indicator.hidden = !isReadByAll(message);
+    time.append(indicator);
+  }
+  return wrapper;
+}
+
+function renderMessages() {
+  const container = document.querySelector("#messages");
+  if (state.messageObserver) state.messageObserver.disconnect();
+  container.replaceChildren();
+  if (!state.messages.length) {
+    const empty = document.createElement("div");
+    empty.className = "chat-first-message";
+    empty.innerHTML = '<span class="first-message-icon" aria-hidden="true">✦</span><strong>Sohbet başladı!</strong><span>Güzel bir mesajla merhaba de.</span>';
+    container.append(empty);
+    return;
+  }
+  state.messages.forEach((message) => container.append(buildMessageElement(message)));
+  container.scrollTop = container.scrollHeight;
+  observeVisibleMessages();
+}
+
+function appendNewMessage(message) {
+  const container = document.querySelector("#messages");
+  const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 100;
+  container.querySelector(".chat-first-message")?.remove();
+  const element = buildMessageElement(message);
+  container.append(element);
+  if (nearBottom || message.sender_id === state.user.id) container.scrollTop = container.scrollHeight;
+  if (message.sender_id !== state.user.id && state.messageObserver) state.messageObserver.observe(element);
+  else if (message.sender_id !== state.user.id) observeVisibleMessages();
+}
+
+async function openRoom(room) {
+  if (state.currentRoom?.id !== room.id && !prepareRoomChange()) return;
+  clearNotice("chat-error");
+  stopTyping();
+  window.clearTimeout(state.readTimer);
+  if (state.messageObserver) state.messageObserver.disconnect();
+  state.currentRoom = room;
+  state.messages = [];
+  state.members = new Map();
+  state.reads = new Map();
+  state.pendingReads.clear();
+  state.typingUsers.clear();
+  updateTypingIndicator();
+  document.querySelector("#chat-empty").hidden = true;
+  document.querySelector("#chat-active").hidden = false;
+  document.querySelector("#chat-active").classList.add("is-open");
+  document.querySelector("#home-view").classList.add("chat-selected");
+  document.querySelector("#share-invite").hidden = room.chat_type !== "group";
+  document.querySelector("#messages").replaceChildren();
+
+  const { data: members, error: membersError } = await state.client
+    .from("room_members")
+    .select("user_id, display_name, joined_at")
+    .eq("room_id", room.id);
+  if (state.currentRoom?.id !== room.id) return;
+  if (membersError) {
+    showNotice("chat-error", displayError(membersError));
+    return;
+  }
+  members.forEach((member) => state.members.set(member.user_id, member));
+  const others = members.filter((member) => member.user_id !== state.user.id);
+  const title = room.chat_type === "group"
+    ? (room.name || "Grup sohbeti")
+    : (others[0]?.display_name || "Özel sohbet");
+  document.querySelector("#chat-name").textContent = title;
+  document.querySelector("#chat-subtitle").textContent = room.chat_type === "group"
+    ? `${members.length} kişi`
+    : (others.length ? "Özel sohbet" : "Sohbet");
+  document.querySelector("#chat-avatar").textContent = title.trim().charAt(0).toLocaleUpperCase("tr-TR");
+
+  const { data: messages, error: messagesError } = await state.client
+    .from("messages")
+    .select("id, sender_id, body, created_at, message_kind, attachment_path")
+    .eq("room_id", room.id)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (state.currentRoom?.id !== room.id) return;
+  if (messagesError) {
+    showNotice("chat-error", displayError(messagesError));
+    return;
+  }
+  const mergedMessages = new Map(
+    [...messages, ...state.messages].map((message) => [message.id, message])
+  );
+  state.messages = Array.from(mergedMessages.values())
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  renderMessages();
+  await loadReadReceipts(room.id);
+  if (state.currentRoom?.id !== room.id) return;
+  try {
+    await loadConversations();
+  } catch (loadError) {
+    showNotice("home-error", displayError(loadError));
+  }
+  document.querySelector("#message-input").focus({ preventScroll: true });
+}
+
+async function loadReadReceipts(roomId) {
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await state.client
+      .from("message_reads")
+      .select("message_id, user_id")
+      .eq("room_id", roomId)
+      .order("message_id")
+      .order("user_id")
+      .range(offset, offset + pageSize - 1);
+    if (state.currentRoom?.id !== roomId) return;
+    if (error) {
+      showNotice("chat-error", `Okundu bilgileri alınamadı: ${displayError(error)}`);
+      return;
+    }
+    data.forEach(addReadReceipt);
+    if (data.length < pageSize) break;
+  }
+  updateReadIndicators();
+}
+
+async function sendMessage(body, attachment) {
+  const roomId = state.currentRoom.id;
+  const userId = state.user.id;
+  const message = {
+    room_id: roomId,
+    sender_id: userId,
+    body: body || (attachment?.kind === "image" ? "Fotoğraf" : "Ses kaydı")
+  };
+  if (attachment) {
+    const path = `${roomId}/${userId}/${crypto.randomUUID()}`;
+    const { error: uploadError } = await state.client.storage.from(MEDIA_BUCKET)
+      .upload(path, attachment.blob, { contentType: attachment.mime, upsert: false });
+    if (uploadError) throw uploadError;
+    message.message_kind = attachment.kind;
+    message.attachment_path = path;
+    message.attachment_mime = attachment.mime;
+  }
+  const { error } = await state.client.from("messages").insert(message);
+  if (error) {
+    if (attachment) {
+      throw new Error(`Mesaj gönderilemedi; yüklenen dosya depolamada kalmış olabilir. ${displayError(error)}`);
+    }
+    throw error;
+  }
+}
+
+function subscribeToInbox() {
+  if (state.inboxSubscription) state.client.removeChannel(state.inboxSubscription);
+  state.inboxSubscription = state.client
+    .channel(`inbox-${state.user.id}`)
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "messages"
+    }, (payload) => {
+      if (state.currentRoom?.id === payload.new.room_id) {
+        if (!state.messages.some((item) => item.id === payload.new.id)) {
+          state.messages.push(payload.new);
+          state.messages.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+          if (state.messages[state.messages.length - 1].id === payload.new.id) appendNewMessage(payload.new);
+          else renderMessages();
+        }
+      } else {
+        loadConversations().catch((error) => showNotice("home-error", displayError(error)));
+      }
+    })
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "message_reads"
+    }, (payload) => {
+      if (state.currentRoom?.id !== payload.new.room_id) return;
+      addReadReceipt(payload.new);
+      updateReadIndicators();
+    })
+    .on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "room_typing"
+    }, (payload) => {
+      const typing = payload.new;
+      if (!typing || state.currentRoom?.id !== typing.room_id || typing.user_id === state.user.id) return;
+      if (typing.typing_at) state.typingUsers.set(typing.user_id, Date.now() + 5000);
+      else state.typingUsers.delete(typing.user_id);
+      updateTypingIndicator();
+    })
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "room_members"
+    }, (payload) => {
+      if (state.currentRoom?.id !== payload.new.room_id) return;
+      state.members.set(payload.new.user_id, payload.new);
+      updateReadIndicators();
+    })
+    .subscribe((status) => {
+      if (status === "CHANNEL_ERROR") {
+        showNotice(state.currentRoom ? "chat-error" : "home-error", "Canlı bağlantı kurulamadı. İnternetinizi kontrol edin.");
+      } else if (status === "SUBSCRIBED" && state.currentRoom) {
+        loadReadReceipts(state.currentRoom.id).catch((error) => showNotice("chat-error", displayError(error)));
+      }
+    });
+}
+
+async function copyGroupInvite() {
+  if (!state.currentRoom) return;
+  try {
+    await navigator.clipboard.writeText(state.currentRoom.invite_code);
+    showToast("Davet kodu kopyalandı. Arkadaşına gönderebilirsin.");
+  } catch (error) {
+    showNotice("chat-error", `Davet kodu kopyalanamadı: ${state.currentRoom.invite_code}`);
+  }
+}
+
+async function shareAppInvite() {
+  if (window.location.protocol !== "https:") {
+    showNotice("home-error", "Davet bağlantısı oluşturmak için uygulamayı önce HTTPS adresinde yayınlamalısın.");
+    return;
+  }
+  const inviteUrl = new URL(window.location.href);
+  inviteUrl.search = "";
+  inviteUrl.hash = "";
+  inviteUrl.searchParams.set("ref", state.profile.username);
+  const shareData = {
+    title: "Yanyana'da sohbete katıl",
+    text: `${state.profile.display_name} seni Yanyana'da sohbete davet ediyor.`,
+    url: inviteUrl.href
+  };
+  try {
+    if (navigator.share) {
+      await navigator.share(shareData);
+    } else {
+      await navigator.clipboard.writeText(inviteUrl.href);
+      showToast("Davet bağlantısı kopyalandı; arkadaşına gönderebilirsin.");
+    }
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    try {
+      await navigator.clipboard.writeText(inviteUrl.href);
+      showToast("Davet bağlantısı kopyalandı; arkadaşına gönderebilirsin.");
+    } catch {
+      showNotice("home-error", "Davet bağlantısı kopyalanamadı. Sayfa adresini kopyalayıp gönderebilirsin.");
+    }
+  }
+}
+
+function switchAuthTab(tab) {
+  const isLogin = tab === "login";
+  document.querySelector("#login-form").hidden = !isLogin;
+  document.querySelector("#signup-form").hidden = isLogin;
+  document.querySelector("#login-tab").classList.toggle("active", isLogin);
+  document.querySelector("#signup-tab").classList.toggle("active", !isLogin);
+  document.querySelector("#login-tab").setAttribute("aria-selected", String(isLogin));
+  document.querySelector("#signup-tab").setAttribute("aria-selected", String(!isLogin));
+  clearNotice("auth-error");
+  clearNotice("auth-notice");
+}
+
+document.querySelector("#setup-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const url = document.querySelector("#project-url").value.trim().replace(/\/+$/, "");
+  const key = document.querySelector("#anon-key").value.trim();
+  clearNotice("setup-error");
+  if (!isValidConfig(url, key)) {
+    showNotice("setup-error", "Project URL veya publishable/anon key biçimini kontrol edin.");
+    return;
+  }
+  const config = { url, key };
+  localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+  setBusy(form, true, "Bağlanıyor…");
+  try {
+    await connectToSupabase(config);
+  } catch (error) {
+    state.client = null;
+    showNotice("setup-error", displayError(error));
+  } finally {
+    setBusy(form, false);
+  }
+});
+
+document.querySelector("#login-tab").addEventListener("click", () => switchAuthTab("login"));
+document.querySelector("#signup-tab").addEventListener("click", () => switchAuthTab("signup"));
+
+document.querySelector("#login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  clearNotice("auth-error");
+  clearNotice("auth-notice");
+  setBusy(form, true, "Giriş yapılıyor…");
+  try {
+    const { data, error } = await state.client.auth.signInWithPassword({
+      email: document.querySelector("#login-email").value.trim(),
+      password: document.querySelector("#login-password").value
+    });
+    if (error) throw error;
+    state.user = data.user;
+    await enterApp();
+  } catch (error) {
+    showNotice("auth-error", displayError(error));
+  } finally {
+    setBusy(form, false);
+  }
+});
+
+document.querySelector("#signup-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const username = usernameValue(document.querySelector("#signup-username").value);
+  const displayName = document.querySelector("#signup-name").value.trim();
+  const email = document.querySelector("#signup-email").value.trim().toLowerCase();
+  clearNotice("auth-error");
+  clearNotice("auth-notice");
+  if (!USERNAME_PATTERN.test(username)) {
+    showNotice("auth-error", "Kullanıcı adı 3–24 karakter olmalı; küçük harf, rakam ve alt çizgi kullanın.");
+    return;
+  }
+  if (!displayName || displayName.length > 32) {
+    showNotice("auth-error", "Görünen adın 1–32 karakter arasında olmalı.");
+    return;
+  }
+  const referralUsername = usernameValue(new URL(window.location.href).searchParams.get("ref") || "");
+  if (USERNAME_PATTERN.test(referralUsername)) {
+    localStorage.setItem(REFERRAL_KEY, referralUsername);
+  } else {
+    localStorage.removeItem(REFERRAL_KEY);
+  }
+  localStorage.setItem(PENDING_PROFILE_KEY, JSON.stringify({ email, username, display_name: displayName }));
+  setBusy(form, true, "Hesap oluşturuluyor…");
+  try {
+    const emailRedirectUrl = new URL(window.location.href);
+    emailRedirectUrl.search = "";
+    emailRedirectUrl.hash = "";
+    const { data, error } = await state.client.auth.signUp({
+      email,
+      password: document.querySelector("#signup-password").value,
+      options: {
+        data: { username, display_name: displayName },
+        emailRedirectTo: emailRedirectUrl.href
+      }
+    });
+    if (error) throw error;
+    if (!data.session) {
+      showNotice("auth-notice", "Hesabın oluşturuldu. E-postana gelen doğrulama bağlantısına tıkla, sonra giriş yap.");
+      switchAuthTab("login");
+      showNotice("auth-notice", "E-postanı doğruladıktan sonra giriş yap. Kullanıcı adın kayıt sırasında saklandı.", "success");
+      return;
+    }
+    state.user = data.user;
+    state.profile = await saveProfile(displayName, username);
+    localStorage.removeItem(PENDING_PROFILE_KEY);
+    await enterApp();
+  } catch (error) {
+    showNotice("auth-error", displayError(error));
+  } finally {
+    setBusy(form, false);
+  }
+});
+
+document.querySelector("#profile-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const username = usernameValue(document.querySelector("#profile-username").value);
+  const displayName = document.querySelector("#profile-name").value.trim();
+  clearNotice("profile-error");
+  if (!USERNAME_PATTERN.test(username)) {
+    showNotice("profile-error", "Kullanıcı adı 3–24 karakter olmalı; küçük harf, rakam ve alt çizgi kullanın.");
+    return;
+  }
+  if (!displayName || displayName.length > 32) {
+    showNotice("profile-error", "Görünen adın 1–32 karakter arasında olmalı.");
+    return;
+  }
+  setBusy(form, true, "Kaydediliyor…");
+  try {
+    state.profile = await saveProfile(displayName, username);
+    await enterApp();
+  } catch (error) {
+    showNotice("profile-error", displayError(error));
+  } finally {
+    setBusy(form, false);
+  }
+});
+
+document.querySelector("#search-form").addEventListener("submit", (event) => event.preventDefault());
+document.querySelector("#user-search").addEventListener("input", (event) => {
+  const query = event.currentTarget.value;
+  document.querySelector("#clear-search").hidden = !query;
+  window.clearTimeout(state.searchTimer);
+  state.searchTimer = window.setTimeout(() => {
+    searchUsers(query).catch((error) => showNotice("home-error", displayError(error)));
+  }, 250);
+});
+
+document.querySelector("#clear-search").addEventListener("click", () => {
+  document.querySelector("#user-search").value = "";
+  document.querySelector("#clear-search").hidden = true;
+  document.querySelector("#search-results").replaceChildren();
+  document.querySelector("#user-search").focus();
+});
+
+document.querySelector("#group-mode-button").addEventListener("click", () => {
+  state.groupMode = !state.groupMode;
+  state.selectedUsers.clear();
+  document.querySelector("#group-builder").hidden = !state.groupMode;
+  document.querySelector("#group-mode-button").classList.toggle("active", state.groupMode);
+  document.querySelector("#group-name").value = "";
+  renderSelectedUsers();
+  if (state.groupMode) {
+    document.querySelector("#user-search").placeholder = "Gruba eklemek için ara";
+    document.querySelector("#user-search").focus();
+  } else {
+    document.querySelector("#user-search").placeholder = "Kullanıcı adı ara";
+  }
+  searchUsers(document.querySelector("#user-search").value).catch((error) => {
+    showNotice("home-error", displayError(error));
+  });
+});
+
+document.querySelector("#cancel-group").addEventListener("click", () => {
+  state.groupMode = false;
+  state.selectedUsers.clear();
+  document.querySelector("#group-builder").hidden = true;
+  document.querySelector("#group-mode-button").classList.remove("active");
+  document.querySelector("#user-search").placeholder = "Kullanıcı adı ara";
+  renderSelectedUsers();
+  searchUsers(document.querySelector("#user-search").value).catch((error) => {
+    showNotice("home-error", displayError(error));
+  });
+});
+
+document.querySelector("#group-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  setBusy(form, true, "Grup oluşturuluyor…");
+  try {
+    await createGroup(document.querySelector("#group-name").value);
+  } catch (error) {
+    showNotice("home-error", displayError(error));
+  } finally {
+    setBusy(form, false);
+  }
+});
+
+document.querySelector("#chat-background").addEventListener("change", saveAppearance);
+document.querySelector("#font-size").addEventListener("input", saveAppearance);
+
+document.querySelector("#photo-button").addEventListener("click", () => {
+  if (state.recorder || state.recordingStream || state.recordingPending) {
+    showNotice("chat-error", "Önce ses kaydını bitirin veya iptal edin.");
+    return;
+  }
+  if (state.pendingAttachment) {
+    showNotice("chat-error", "Yeni fotoğraf seçmeden önce mevcut eki kaldırın.");
+    return;
+  }
+  document.querySelector("#photo-input").click();
+});
+
+document.querySelector("#photo-input").addEventListener("change", (event) => {
+  const file = event.currentTarget.files[0];
+  if (!file) return;
+  clearNotice("chat-error");
+  try {
+    setAttachment(file, "image");
+  } catch (error) {
+    event.currentTarget.value = "";
+    showNotice("chat-error", displayError(error));
+  }
+});
+
+document.querySelector("#remove-attachment").addEventListener("click", clearAttachment);
+document.querySelector("#cancel-recording").addEventListener("click", cancelRecording);
+document.querySelector("#record-button").addEventListener("click", async () => {
+  clearNotice("chat-error");
+  if (state.recordingPending) return;
+  if (state.recorder && state.recorder.state !== "inactive") {
+    state.recorder.stop();
+    return;
+  }
+  try {
+    await startRecording();
+  } catch (error) {
+    const message = error.name === "NotAllowedError"
+      ? "Mikrofon izni verilmedi. Telefon ve tarayıcı ayarlarından mikrofon iznine izin verin."
+      : `Ses kaydı başlatılamadı: ${displayError(error)}`;
+    showNotice("chat-error", message);
+  }
+});
+
+document.querySelector("#message-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const input = document.querySelector("#message-input");
+  const body = input.value.trim();
+  if (!state.currentRoom || state.isSending) return;
+  if (state.recorder || state.recordingStream || state.recordingPending) {
+    showNotice("chat-error", "Göndermeden önce ses kaydını bitirin.");
+    return;
+  }
+  if (!body && !state.pendingAttachment) {
+    showNotice("chat-error", "Bir mesaj yazın veya fotoğraf ya da ses kaydı ekleyin.");
+    return;
+  }
+  const button = form.querySelector('button[type="submit"]');
+  state.isSending = true;
+  button.disabled = true;
+  input.disabled = true;
+  document.querySelector("#photo-button").disabled = true;
+  document.querySelector("#record-button").disabled = true;
+  document.querySelector("#remove-attachment").disabled = true;
+  clearNotice("chat-error");
+  try {
+    await sendMessage(body, state.pendingAttachment);
+    stopTyping();
+    input.value = "";
+    input.style.height = "auto";
+    clearAttachment();
+  } catch (error) {
+    showNotice("chat-error", displayError(error));
+  } finally {
+    state.isSending = false;
+    button.disabled = false;
+    input.disabled = false;
+    document.querySelector("#photo-button").disabled = false;
+    document.querySelector("#record-button").disabled = false;
+    document.querySelector("#remove-attachment").disabled = false;
+    input.focus();
+  }
+});
+
+document.querySelector("#message-input").addEventListener("input", (event) => {
+  const input = event.currentTarget;
+  input.style.height = "auto";
+  input.style.height = `${Math.min(input.scrollHeight, 130)}px`;
+  noteTyping();
+});
+
+document.querySelector("#message-input").addEventListener("blur", stopTyping);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    observeVisibleMessages();
+    if (state.currentRoom && state.pendingReads.size) {
+      flushReadReceipts(state.currentRoom.id).catch((error) => showNotice("chat-error", displayError(error)));
+    }
+  } else {
+    stopTyping();
+    if (state.recorder && state.recorder.state !== "inactive") {
+      state.recorder.stop();
+      showNotice("chat-error", "Uygulama arka plana geçtiği için ses kaydı durduruldu.");
+    } else if (state.recordingPending) {
+      cancelRecording();
+      showNotice("chat-error", "Uygulama arka plana geçtiği için ses kaydı başlatılmadı.");
+    }
+    if (state.messageObserver) state.messageObserver.disconnect();
+  }
+});
+
+document.querySelector("#back-to-list").addEventListener("click", () => {
+  if (!prepareRoomChange()) return;
+  stopTyping();
+  window.clearTimeout(state.readTimer);
+  if (state.messageObserver) state.messageObserver.disconnect();
+  state.pendingReads.clear();
+  state.typingUsers.clear();
+  updateTypingIndicator();
+  document.querySelector("#chat-active").classList.remove("is-open");
+  document.querySelector("#home-view").classList.remove("chat-selected");
+  state.currentRoom = null;
+  loadConversations().catch((error) => showNotice("home-error", displayError(error)));
+});
+
+document.querySelector("#share-invite").addEventListener("click", copyGroupInvite);
+document.querySelector("#refresh-button").addEventListener("click", () => {
+  loadConversations().catch((error) => showNotice("home-error", displayError(error)));
+});
+document.querySelector("#start-chat-button").addEventListener("click", () => {
+  document.querySelector("#user-search").focus();
+  document.querySelector("#sidebar").classList.add("show-sidebar");
+});
+
+document.querySelector("#signout-button").addEventListener("click", async () => {
+  if (!prepareRoomChange()) return;
+  stopTyping();
+  await state.typingRequests;
+  const { error } = await state.client.auth.signOut();
+  if (error) {
+    showNotice("home-error", displayError(error));
+    return;
+  }
+  if (state.inboxSubscription) await state.client.removeChannel(state.inboxSubscription);
+  state.user = null;
+  state.mediaUrls.clear();
+  state.profile = null;
+  state.currentRoom = null;
+  document.querySelector("#chat-active").classList.remove("is-open");
+  document.querySelector("#chat-active").hidden = true;
+  document.querySelector("#home-view").classList.remove("chat-selected");
+  document.querySelector("#chat-empty").hidden = false;
+  switchAuthTab("login");
+  showView("auth");
+});
+
+document.querySelector("#share-app-button").addEventListener("click", shareAppInvite);
+
+document.querySelector("#edit-profile-button").addEventListener("click", () => {
+  if (!prepareRoomChange()) return;
+  stopTyping();
+  if (state.messageObserver) state.messageObserver.disconnect();
+  document.querySelector("#profile-name").value = state.profile.display_name;
+  document.querySelector("#profile-username").value = state.profile.username;
+  showView("profile");
+});
+
+async function startApp() {
+  loadAppearance();
+  const deployedConfig = window.YANYANA_CONFIG;
+  let config = deployedConfig && isValidConfig(deployedConfig.url, deployedConfig.key)
+    ? { url: deployedConfig.url, key: deployedConfig.key }
+    : null;
+  try {
+    if (!config) config = JSON.parse(localStorage.getItem(CONFIG_KEY) || "null");
+  } catch (error) {
+    localStorage.removeItem(CONFIG_KEY);
+  }
+  if (!config) {
+    showView("setup");
+    return;
+  }
+  document.querySelector("#project-url").value = config.url || "";
+  document.querySelector("#anon-key").value = config.key || "";
+  showView("setup");
+  try {
+    await connectToSupabase(config);
+  } catch (error) {
+    showNotice("setup-error", displayError(error));
+  }
+}
+
+startApp();
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch((error) => {
+      console.error("Service worker registration failed:", error);
+    });
+  });
+}
