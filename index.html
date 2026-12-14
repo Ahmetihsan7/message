@@ -253,6 +253,21 @@
       </section>
     </main>
     <div id="toast" class="toast" role="status" hidden></div>
+    <dialog id="edit-message-dialog" class="edit-message-dialog" aria-labelledby="edit-message-title">
+      <form id="edit-message-form">
+        <div class="edit-message-heading">
+          <div><h2 id="edit-message-title">Mesajı düzenle</h2><p>Değişikliklerini kaydet.</p></div>
+          <button id="edit-message-close" type="button" aria-label="Düzenlemeyi kapat">×</button>
+        </div>
+        <label class="sr-only" for="edit-message-input">Mesaj metni</label>
+        <textarea id="edit-message-input" rows="4" maxlength="4000" lang="tr" spellcheck="true" autocorrect="on" autocapitalize="sentences" required></textarea>
+        <p id="edit-message-error" class="notice notice-error" role="alert" hidden></p>
+        <div class="edit-message-actions">
+          <button id="edit-message-cancel" class="button" type="button">Vazgeç</button>
+          <button id="edit-message-save" class="button button-primary" type="submit">Kaydet</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="photo-viewer" class="photo-viewer" aria-label="Fotoğraf görüntüleyici">
       <div class="photo-viewer-toolbar">
         <span>Fotoğraf</span>

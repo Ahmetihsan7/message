@@ -290,6 +290,17 @@ input::placeholder, textarea::placeholder { color: #a9adbb; }
 .voice-message:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .media-error { display: block; font-size: max(12px, calc(11px * var(--text-scale, 1.2))); }
 .message-time { align-self: center; padding: 0 3px; color: #89899b; font-size: max(12px, calc(8px * var(--text-scale, 1.2))); white-space: nowrap; }
+.edited-label { color: #7b7394; }
+.edit-message-dialog { width: min(440px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 22px; border: 1px solid #e8e4f2; border-radius: 22px; color: var(--ink); background: white; box-shadow: 0 24px 70px rgba(32, 25, 68, .25); }
+.edit-message-dialog::backdrop { background: rgba(32, 29, 49, .55); }
+.edit-message-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.edit-message-heading h2 { margin: 0 0 5px; font-size: 19px; }
+.edit-message-heading p { margin: 0 0 16px; color: #85869a; font-size: 13px; }
+.edit-message-heading button { width: 36px; height: 36px; border: 0; border-radius: 11px; color: #6a6280; background: #f3f1fa; font-size: 24px; }
+.edit-message-dialog textarea { width: 100%; min-height: 110px; resize: vertical; font-size: 16px; }
+.edit-message-dialog .notice { margin: 10px 0 0; }
+.edit-message-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.edit-message-actions .button:not(.button-primary) { color: #5e527e; background: #f1eff7; }
 .message.mine .message-time { text-align: right; }
 .read-indicator { color: #6751ce; font-size: max(12px, calc(11px * var(--text-scale, 1.2))); font-weight: 800; }
 .typing-indicator { margin: 0; padding: 4px 20px; color: #7657e8; font-size: max(12px, calc(11px * var(--text-scale, 1.2))); font-weight: 650; }

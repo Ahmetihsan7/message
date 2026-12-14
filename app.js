@@ -24,6 +24,9 @@ const state = {
   currentRoom: null,
   members: new Map(),
   messages: [],
+  pendingMessageUpdates: new Map(),
+  editTarget: null,
+  editSaving: false,
   reads: new Map(),
   pendingReads: new Set(),
   readTimer: null,
@@ -787,8 +790,8 @@ function cancelRecording() {
 }
 
 function prepareRoomChange() {
-  if (state.isSending) {
-    showNotice("chat-error", "Dosya gönderiliyor; lütfen bitmesini bekleyin.");
+  if (state.isSending || state.editSaving) {
+    showNotice("chat-error", "İşlem devam ediyor; lütfen bitmesini bekleyin.");
     return false;
   }
   if ((state.pendingAttachment || state.recorder || state.recordingStream || state.recordingPending)
@@ -796,6 +799,7 @@ function prepareRoomChange() {
     return false;
   }
   if (state.playingAudio) state.playingAudio.pause();
+  if (document.querySelector("#edit-message-dialog").open) document.querySelector("#edit-message-dialog").close();
   clearReplyTarget();
   closeReactionPicker();
   cancelRecording();
@@ -1057,7 +1061,7 @@ async function loadReplyMessages(roomId, messages) {
     return;
   }
   ids.forEach((id) => state.replyMessages.set(id, null));
-  data.forEach((message) => state.replyMessages.set(message.id, message));
+  data.forEach((message) => state.replyMessages.set(message.id, state.pendingMessageUpdates.get(message.id) || message));
   document.querySelectorAll("#messages .reply-quote").forEach((quote) => {
     if (ids.includes(quote.dataset.replyId)) updateReplyQuote(quote, quote.dataset.replyId);
   });
@@ -1095,9 +1099,108 @@ function addReplyGesture(bubble, message) {
     const dx = event.changedTouches[0].clientX - start.x;
     const dy = event.changedTouches[0].clientY - start.y;
     start = null;
-    if (Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.5) selectReply(message);
+    if (Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      bubble.dataset.replySwipedAt = String(Date.now());
+      selectReply(message);
+    }
   }, { passive: true });
 }
+
+function startMessageEdit(message) {
+  if (!state.currentRoom || message.sender_id !== state.user.id || state.editSaving) return;
+  state.editTarget = {
+    id: message.id, roomId: state.currentRoom.id, body: message.body,
+    editedAt: message.edited_at || null
+  };
+  document.querySelector("#edit-message-input").value = message.body;
+  clearNotice("edit-message-error");
+  document.querySelector("#edit-message-dialog").showModal();
+  document.querySelector("#edit-message-input").focus();
+}
+
+function applyMessageUpdate(update) {
+  if (state.currentRoom?.id !== update.room_id) return;
+  const message = state.messages.find((item) => item.id === update.id);
+  if (message?.edited_at && update.edited_at
+      && Date.parse(message.edited_at) > Date.parse(update.edited_at)) return;
+  if (message) Object.assign(message, update);
+  else {
+    const pending = state.pendingMessageUpdates.get(update.id);
+    if (pending?.edited_at && update.edited_at
+        && Date.parse(pending.edited_at) > Date.parse(update.edited_at)) return;
+    state.pendingMessageUpdates.set(update.id, update);
+  }
+  if (state.replyMessages.has(update.id)) state.replyMessages.set(update.id, update);
+  document.querySelectorAll("#messages .message").forEach((element) => {
+    if (element.dataset.messageId !== update.id) return;
+    const body = element.querySelector(".message-body");
+    body.textContent = update.body;
+    body.hidden = update.message_kind === "audio" && update.attachment_path && update.body === "Ses kaydı";
+    element.querySelector(".edited-label").hidden = !update.edited_at;
+  });
+  document.querySelectorAll("#messages .reply-quote").forEach((quote) => {
+    if (quote.dataset.replyId === update.id) updateReplyQuote(quote, update.id);
+  });
+  if (state.replyTarget?.id === update.id) {
+    state.replyTarget = message || update;
+    document.querySelector("#reply-preview-text").textContent = messageSummary(state.replyTarget);
+  }
+}
+
+document.querySelector("#edit-message-close").addEventListener("click", () => {
+  if (!state.editSaving) document.querySelector("#edit-message-dialog").close();
+});
+document.querySelector("#edit-message-cancel").addEventListener("click", () => {
+  if (!state.editSaving) document.querySelector("#edit-message-dialog").close();
+});
+document.querySelector("#edit-message-dialog").addEventListener("cancel", (event) => {
+  if (state.editSaving) event.preventDefault();
+});
+document.querySelector("#edit-message-dialog").addEventListener("close", () => {
+  state.editTarget = null;
+});
+document.querySelector("#edit-message-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const target = state.editTarget;
+  if (!target || state.editSaving || state.currentRoom?.id !== target.roomId) return;
+  const input = document.querySelector("#edit-message-input");
+  const body = input.value.trim();
+  if (!body) {
+    showNotice("edit-message-error", "Mesaj boş olamaz.");
+    return;
+  }
+  if (body === target.body) {
+    document.querySelector("#edit-message-dialog").close();
+    return;
+  }
+  clearNotice("edit-message-error");
+  state.editSaving = true;
+  input.disabled = true;
+  document.querySelector("#edit-message-save").disabled = true;
+  document.querySelector("#edit-message-close").disabled = true;
+  document.querySelector("#edit-message-cancel").disabled = true;
+  try {
+    const { data, error } = await state.client.rpc("edit_message", {
+      p_room_id: target.roomId, p_message_id: target.id, p_body: body,
+      p_original_body: target.body, p_expected_edited_at: target.editedAt
+    });
+    if (error) throw error;
+    if (!data?.id || !data.edited_at) throw new Error("Düzenlenen mesaj alınamadı.");
+    applyMessageUpdate(data);
+    document.querySelector("#edit-message-dialog").close();
+  } catch (error) {
+    const message = displayError(error);
+    showNotice("edit-message-error", message.includes("changed since editing started")
+      ? "Mesaj başka bir cihazda değiştirildi. Kapatıp tekrar düzenleyin."
+      : `Mesaj kaydedilemedi: ${message}`);
+  } finally {
+    state.editSaving = false;
+    input.disabled = false;
+    document.querySelector("#edit-message-save").disabled = false;
+    document.querySelector("#edit-message-close").disabled = false;
+    document.querySelector("#edit-message-cancel").disabled = false;
+  }
+});
 
 function applyReaction(reaction) {
   let users = state.reactions.get(reaction.message_id);
@@ -1232,18 +1335,30 @@ function buildMessageElement(message) {
     bubble.append(quote);
   }
   addReplyGesture(bubble, message);
+  if (message.sender_id === state.user.id) {
+    bubble.addEventListener("click", (event) => {
+      if (event.target.closest("button, audio, a") || Date.now() - Number(bubble.dataset.replySwipedAt || 0) < 700) return;
+      startMessageEdit(message);
+    });
+  }
   if ((message.message_kind === "image" || message.message_kind === "audio") && message.attachment_path) {
     addMediaToBubble(bubble, message);
   }
   const body = document.createElement("span");
-  if (message.message_kind !== "audio" || !message.attachment_path || message.body !== "Ses kaydı") {
-    body.textContent = message.body;
-    bubble.append(body);
-  }
+  body.className = "message-body";
+  body.textContent = message.body;
+  body.hidden = message.message_kind === "audio" && message.attachment_path && message.body === "Ses kaydı";
+  bubble.append(body);
   const time = document.createElement("time");
   time.className = "message-time";
   time.dateTime = message.created_at;
-  time.textContent = formatMessageTime(message.created_at);
+  const edited = document.createElement("span");
+  edited.className = "edited-label";
+  edited.textContent = "Düzenlendi · ";
+  edited.hidden = !message.edited_at;
+  const clock = document.createElement("span");
+  clock.textContent = formatMessageTime(message.created_at);
+  time.append(edited, clock);
   const tools = document.createElement("div");
   tools.className = "message-tools";
   const replyButton = document.createElement("button");
@@ -1262,6 +1377,15 @@ function buildMessageElement(message) {
   badges.className = "reaction-badges";
   renderReactions(badges, message.id);
   tools.append(replyButton, reactionButton, badges);
+  if (message.sender_id === state.user.id) {
+    const editButton = document.createElement("button");
+    editButton.type = "button";
+    editButton.className = "message-action";
+    editButton.textContent = "Düzenle";
+    editButton.setAttribute("aria-label", "Mesajı düzenle");
+    editButton.addEventListener("click", () => startMessageEdit(message));
+    tools.append(editButton);
+  }
   wrapper.append(bubble, tools, time);
   if (message.sender_id === state.user.id) {
     const indicator = document.createElement("span");
@@ -1311,6 +1435,7 @@ async function openRoom(room) {
   if (state.messageObserver) state.messageObserver.disconnect();
   state.currentRoom = room;
   state.messages = [];
+  state.pendingMessageUpdates.clear();
   state.members = new Map();
   state.replyMessages = new Map();
   state.reactions = new Map();
@@ -1350,7 +1475,7 @@ async function openRoom(room) {
 
   const { data: messages, error: messagesError } = await state.client
     .from("messages")
-    .select("id, sender_id, body, created_at, message_kind, attachment_path, reply_to_id")
+    .select("id, sender_id, body, created_at, message_kind, attachment_path, reply_to_id, edited_at")
     .eq("room_id", room.id)
     .order("created_at", { ascending: false })
     .limit(500);
@@ -1364,6 +1489,9 @@ async function openRoom(room) {
   );
   state.messages = Array.from(mergedMessages.values())
     .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  const pendingUpdates = Array.from(state.pendingMessageUpdates.values());
+  state.pendingMessageUpdates.clear();
+  pendingUpdates.forEach(applyMessageUpdate);
   await loadReplyMessages(room.id, state.messages);
   if (state.currentRoom?.id !== room.id) return;
   renderMessages();
@@ -1431,6 +1559,14 @@ function subscribeToInbox() {
   if (state.inboxSubscription) state.client.removeChannel(state.inboxSubscription);
   state.inboxSubscription = state.client
     .channel(`inbox-${state.user.id}`)
+    .on("postgres_changes", {
+      event: "UPDATE",
+      schema: "public",
+      table: "messages"
+    }, (payload) => {
+      if (state.currentRoom?.id === payload.new.room_id) applyMessageUpdate(payload.new);
+      loadConversations().catch((error) => showNotice("home-error", displayError(error)));
+    })
     .on("postgres_changes", {
       event: "INSERT",
       schema: "public",

@@ -9,7 +9,7 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 ### 1. Supabase projesi
 
 1. [supabase.com](https://supabase.com) üzerinden bir hesap ve yeni proje oluşturun.
-2. Projede **SQL Editor → New query** sayfasını açın. Sırasıyla `supabase.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql` ve `bildirim-guncelleme.sql` dosyalarını ayrı sorgularda çalıştırın.
+2. Projede **SQL Editor → New query** sayfasını açın. Sırasıyla `supabase.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını ayrı sorgularda çalıştırın.
 3. **Authentication → Providers** bölümünde **Email** sağlayıcısının etkin olduğunu doğrulayın. E-posta doğrulaması açıksa yeni kullanıcıların gelen bağlantıya tıklaması gerekir.
 4. **Authentication → URL Configuration** bölümünde yayınladığınız HTTPS adresini **Site URL** ve izin verilen yönlendirme adreslerine ekleyin.
 5. **Project Settings → API** sayfasından **Project URL** ve **Publishable key** (eski arayüzde `anon`/`anon public`) bilgilerini alın. `service_role` veya `secret` anahtarlarını kullanmayın ya da paylaşmayın.
@@ -40,6 +40,7 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 - **Arkadaşını bağlantıyla davet et:** **Arkadaşını davet et** düğmesi sana özel bir bağlantı oluşturur. Arkadaşın bağlantıyı açıp hesap oluşturduğunda ikinizin özel sohbeti otomatik açılır. Telefonun paylaşım menüsünden bağlantıyı WhatsApp veya SMS ile gönderebilirsin.
 - **Okundu ve yazıyor:** Bir mesajın yanındaki mor çift tik, özel sohbette karşı tarafın, grupta ise mesaj gönderildiğinde grupta olan diğer tüm üyelerin mesajı gördüğünü gösterir. İşaret yalnızca mesaj sohbet ekranında görünürken ve uygulama ön plandayken kaydedilir. Sohbet açıkken karşı taraf yazıyorsa adıyla birlikte “yazıyor” görünür.
 - **Yanıtlar ve tepkiler:** Mesajı sağa veya sola kaydırarak ya da yanıt düğmesiyle yanıtlayın. Emoji düğmesiyle bir tepki seçin; başka emojiler için telefon klavyesini kullanın. Kendi tepkinize tekrar dokunarak kaldırabilirsiniz. Her kişi bir mesaja bir emoji bırakabilir.
+- **Mesaj düzenleme:** Kendi mesajınıza veya altındaki **Düzenle** düğmesine dokunup metni değiştirin ve kaydedin. Düzenlenen mesajlarda herkesin görebileceği **Düzenlendi** işareti görünür.
 - **Bildirimler:** Her telefonda uygulamanın sohbet listesinde **Bildirimler** seçeneğine dokunup izni verin. Uygulama ekranda görünürken bildirim gösterilmez; arka planda veya kapalıyken yeni mesaj bildirimleri yalnızca “Yeni mesajın var” yazar. Çıkış yapıldığında o cihazın aboneliği kaldırılır. Bildirim teslimi telefon, tarayıcı, ağ ve servis kotalarına bağlıdır.
 - **Yazım düzeltme:** Mesaj alanı Türkçe otomatik düzeltme ve yazım denetimini destekleyen klavyeleri kullanır. Düzeltmenin çalışması için telefon klavyesinde Türkçe ve otomatik düzeltme açık olmalıdır; davranış klavyeye ve tarayıcıya göre değişebilir.
 - **Görünüm:** Sohbet listesindeki **Görünüm ayarları** bölümünden arka plan rengini ve yazı boyutunu değiştirin. Ayarlar yalnızca bu cihazda saklanır.
@@ -47,7 +48,7 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 
 ## Mevcut uygulamayı güncelleme
 
-1. Supabase SQL Editor'de `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql` ve `bildirim-guncelleme.sql` dosyalarını sırasıyla çalıştırın. Daha önce uygulanmışlarsa tekrar çalıştırılabilir. Mevcut hesap ve mesajlar silinmez. Bildirimler için yukarıdaki Edge Function kurulumu da gereklidir.
+1. Supabase SQL Editor'de `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını sırasıyla çalıştırın. Daha önce uygulanmışlarsa tekrar çalıştırılabilir. Mevcut hesap ve mesajlar silinmez. Bildirimler için yukarıdaki Edge Function kurulumu da gereklidir.
 2. Güncellenmiş uygulama dosyalarını Vercel'e bağlı GitHub deposuna gönderin. Vercel yeni sürümü otomatik yayınlar.
 3. Her iki kullanıcı uygulamayı kapatıp yeniden açmalıdır. Eski uygulama sürümü okundu ve yazıyor bilgisi göndermez.
 

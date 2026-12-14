@@ -70,7 +70,7 @@ function createApp() {
     flushReadReceipts, noteTyping, stopTyping, applyAppearance,
     setAttachment, clearAttachment, sendMessage, startRecording, addMediaToBubble,
     addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply,
-    enableNotifications, disableNotifications
+    enableNotifications, disableNotifications, startMessageEdit, applyMessageUpdate, buildMessageElement
   };`, context);
   return { ...context.testApi, document, element, context };
 }
@@ -245,6 +245,62 @@ test("a reply is attached to the outgoing message and retained if sending fails"
   assert.equal(inserted.reply_to_id, "original");
   assert.equal(app.state.replyTarget.id, "original");
   assert.equal(app.element("#message-input").value, "Yanıt");
+});
+
+test("only the sender can open editing and saved edits update the message", async () => {
+  const app = createApp();
+  const calls = [];
+  const original = {
+    id: "m1", room_id: "room", sender_id: "sender", body: "Merhba",
+    created_at: "2026-01-02T00:00:00Z", message_kind: "text", edited_at: null
+  };
+  setupRoom(app, async (name, args) => {
+    calls.push({ name, args });
+    return { data: { ...original, body: args.p_body, edited_at: "2026-01-02T01:00:00Z" }, error: null };
+  });
+  app.state.messages.push(original);
+  app.startMessageEdit({ ...original, sender_id: "friend" });
+  assert.notEqual(app.element("#edit-message-dialog").open, true);
+  app.startMessageEdit(original);
+  assert.equal(app.element("#edit-message-dialog").open, true);
+  app.element("#edit-message-input").value = "Merhaba";
+  await app.element("#edit-message-form").listeners.submit({ preventDefault() {} });
+  assert.equal(calls[0].name, "edit_message");
+  assert.equal(calls[0].args.p_original_body, "Merhba");
+  assert.equal(calls[0].args.p_expected_edited_at, null);
+  assert.equal(original.body, "Merhaba");
+  assert.equal(app.element("#edit-message-dialog").open, false);
+  const rendered = app.buildMessageElement(original);
+  assert.equal(rendered.children[2].children[0].hidden, false);
+  assert.equal(rendered.children[2].children[0].textContent, "Düzenlendi · ");
+});
+
+test("failed or conflicting edits retain the draft and show an error", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: new Error("Message changed since editing started") }));
+  const original = { id: "m1", sender_id: "sender", body: "Eski", edited_at: null };
+  app.startMessageEdit(original);
+  app.element("#edit-message-input").value = "Yeni";
+  await app.element("#edit-message-form").listeners.submit({ preventDefault() {} });
+  assert.equal(app.element("#edit-message-dialog").open, true);
+  assert.equal(app.element("#edit-message-input").value, "Yeni");
+  assert.match(app.element("#edit-message-error").textContent, /başka bir cihazda/);
+  assert.equal(original.body, "Eski");
+});
+
+test("realtime edits update the correct room and do not replace newer edits", () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  const original = { id: "m1", room_id: "room", sender_id: "friend", body: "Yeni", edited_at: "2026-01-02T02:00:00Z" };
+  app.state.messages.push(original);
+  app.applyMessageUpdate({ ...original, body: "Eski", edited_at: "2026-01-02T01:00:00Z" });
+  assert.equal(original.body, "Yeni");
+  app.applyMessageUpdate({ ...original, room_id: "other", body: "Yanlış" });
+  assert.equal(original.body, "Yeni");
+  app.applyMessageUpdate({ ...original, body: "En yeni", edited_at: "2026-01-02T03:00:00Z" });
+  assert.equal(original.body, "En yeni");
+  app.applyMessageUpdate({ id: "old", room_id: "room", body: "Güncel", edited_at: "2026-01-02T03:00:00Z" });
+  assert.equal(app.state.pendingMessageUpdates.get("old").body, "Güncel");
 });
 
 test("emoji selection supports combined emoji and toggles the user's reaction", async () => {
