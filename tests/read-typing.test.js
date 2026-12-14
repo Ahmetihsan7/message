@@ -65,6 +65,7 @@ function createApp() {
   }
   const context = vm.createContext({
     window, document, navigator: {}, console, URL: TestUrl, Blob, Image: TestImage, Intl, atob, setTimeout, clearTimeout,
+    localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
     crypto: { randomUUID: () => "test-file" }
   });
   const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8")
@@ -75,7 +76,7 @@ function createApp() {
     setAttachment, clearAttachment, sendMessage, startRecording, addMediaToBubble,
     addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply,
     enableNotifications, disableNotifications, startMessageEdit, applyMessageUpdate, buildMessageElement,
-    selectPhotoEmoji
+    selectPhotoEmoji, startApp
   };`, context);
   return { ...context.testApi, document, element, context };
 }
@@ -86,6 +87,59 @@ function setupRoom(app, rpc) {
   app.state.client = { rpc };
   app.views.home.hidden = false;
 }
+
+test("startup shows loading instead of setup until the session and profile are ready", async () => {
+  const app = createApp();
+  Object.values(app.views).forEach((view) => { view.hidden = true; });
+  app.element("#loading-view").hidden = false;
+  app.context.window.YANYANA_CONFIG = { url: "https://example.supabase.co", key: "public-test-key" };
+  let resolveSession;
+  let resolveProfile;
+  app.context.window.supabase = { createClient: () => ({
+    auth: { getSession: () => new Promise((resolve) => { resolveSession = resolve; }) },
+    from: (table) => table === "profiles"
+      ? { select: () => ({ eq: () => ({ maybeSingle: () => new Promise((resolve) => { resolveProfile = resolve; }) }) }) }
+      : { select: () => ({ eq: () => new Promise(() => {}) }) }
+  }) };
+  app.startApp();
+  assert.equal(app.views.setup.hidden, true);
+  assert.equal(app.element("#loading-view").hidden, false);
+  resolveSession({ data: { session: { user: { id: "sender" } } }, error: null });
+  await new Promise(setImmediate);
+  assert.equal(app.views.setup.hidden, true);
+  assert.equal(app.element("#loading-view").hidden, false);
+  resolveProfile({ data: { display_name: "Test", username: "test" }, error: null });
+  await new Promise(setImmediate);
+  assert.equal(app.views.home.hidden, false);
+  assert.equal(app.element("#loading-view").hidden, true);
+});
+
+test("startup shows sign-up when signed out and setup with an error on connection failure", async () => {
+  for (const failure of [false, true]) {
+    const app = createApp();
+    Object.values(app.views).forEach((view) => { view.hidden = true; });
+    app.context.window.YANYANA_CONFIG = { url: "https://example.supabase.co", key: "public-test-key" };
+    app.context.window.supabase = { createClient: () => ({
+      auth: { getSession: async () => failure
+        ? { data: null, error: new Error("Bağlantı hatası") }
+        : { data: { session: null }, error: null } }
+    }) };
+    await app.startApp();
+    assert.equal(app.element("#loading-view").hidden, true);
+    assert.equal(app.views.auth.hidden, failure);
+    assert.equal(app.views.setup.hidden, !failure);
+    if (failure) assert.match(app.element("#setup-error").textContent, /Bağlantı hatası/);
+    else assert.equal(app.element("#signup-form").hidden, false);
+  }
+});
+
+test("startup still shows setup when no connection is configured", async () => {
+  const app = createApp();
+  Object.values(app.views).forEach((view) => { view.hidden = true; });
+  await app.startApp();
+  assert.equal(app.views.setup.hidden, false);
+  assert.equal(app.element("#loading-view").hidden, true);
+});
 
 test("direct messages become read only when the recipient has read them", () => {
   const app = createApp();

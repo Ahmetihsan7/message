@@ -39,6 +39,9 @@ button { cursor: pointer; }
 }
 
 .view { width: 100%; }
+.loading-view { display: flex; min-height: calc(100dvh - 44px); flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font-size: 14px; }
+.loading-view strong { color: var(--ink); font-size: 24px; letter-spacing: -.05em; }
+.loading-view .brand-mark { width: 64px; height: 64px; font-size: 30px; }
 .setup-view { max-width: 465px; margin: 8vh auto 0; }
 .brand-lockup { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-size: max(12px, calc(19px * var(--text-scale, 1.2))); font-weight: 850; letter-spacing: -.055em; }
 .brand-mark {
@@ -381,6 +384,7 @@ input::placeholder, textarea::placeholder { color: #a9adbb; }
 
 @media (max-width: 760px) {
   .app-shell { height: 100dvh; min-height: 0; padding: 0; }
+  .loading-view { min-height: 100dvh; }
   .messenger { position: relative; display: block; height: 100dvh; min-height: 0; }
   .sidebar { height: 100%; border: 0; border-radius: 0; box-shadow: none; }
   .chat-area { position: absolute; inset: 0; display: none; height: 100%; border: 0; border-radius: 0; box-shadow: none; }

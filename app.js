@@ -68,6 +68,7 @@ function showView(name) {
   Object.entries(views).forEach(([key, element]) => {
     element.hidden = key !== name;
   });
+  document.querySelector("#loading-view").hidden = true;
   if (name === "home") document.querySelector("#user-search").focus({ preventScroll: true });
 }
 
@@ -2320,27 +2321,31 @@ document.querySelector("#edit-profile-button").addEventListener("click", () => {
 });
 
 async function startApp() {
-  loadAppearance();
-  const deployedConfig = window.YANYANA_CONFIG;
-  let config = deployedConfig && isValidConfig(deployedConfig.url, deployedConfig.key)
-    ? { url: deployedConfig.url, key: deployedConfig.key }
-    : null;
   try {
-    if (!config) config = JSON.parse(localStorage.getItem(CONFIG_KEY) || "null");
-  } catch (error) {
-    localStorage.removeItem(CONFIG_KEY);
-  }
-  if (!config) {
-    showView("setup");
-    return;
-  }
-  document.querySelector("#project-url").value = config.url || "";
-  document.querySelector("#anon-key").value = config.key || "";
-  showView("setup");
-  try {
+    loadAppearance();
+    const deployedConfig = window.YANYANA_CONFIG;
+    let config = deployedConfig && isValidConfig(deployedConfig.url, deployedConfig.key)
+      ? { url: deployedConfig.url, key: deployedConfig.key }
+      : null;
+    try {
+      if (!config) config = JSON.parse(localStorage.getItem(CONFIG_KEY) || "null");
+    } catch (error) {
+      localStorage.removeItem(CONFIG_KEY);
+    }
+    if (!config) {
+      showView("setup");
+      return;
+    }
+    document.querySelector("#project-url").value = config.url || "";
+    document.querySelector("#anon-key").value = config.key || "";
     await connectToSupabase(config);
   } catch (error) {
-    showNotice("setup-error", displayError(error));
+    if (!views.home.hidden) {
+      showNotice("home-error", displayError(error));
+    } else {
+      showView("setup");
+      showNotice("setup-error", displayError(error));
+    }
   }
 }
 
