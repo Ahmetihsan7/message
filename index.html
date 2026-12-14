@@ -200,7 +200,7 @@
             <div id="messages" class="messages" aria-live="polite" aria-label="Mesajlar"></div>
             <p id="typing-indicator" class="typing-indicator" role="status" hidden></p>
             <div class="composer-wrap">
-              <p class="privacy-note"><span aria-hidden="true">🔒</span> Bu sohbet yalnızca katılımcılarına görünür.</p>
+              <p class="privacy-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path><path d="M12 14v3"></path></svg> Bu sohbet yalnızca katılımcılarına görünür.</p>
               <div id="reply-preview" class="reply-preview" hidden>
                 <div><strong id="reply-preview-author"></strong><span id="reply-preview-text"></span></div>
                 <button id="cancel-reply" type="button" aria-label="Yanıtlamayı iptal et">×</button>
@@ -238,7 +238,9 @@
                 <button id="camera-button" class="attach-button" type="button" aria-label="Kamerayla fotoğraf çek" title="Kamerayla fotoğraf çek">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
                 </button>
-                <button id="record-button" class="attach-button" type="button" aria-label="Ses kaydı başlat" title="Ses kaydı başlat">🎙</button>
+                <button id="record-button" class="attach-button" type="button" aria-label="Ses kaydı başlat" title="Ses kaydı başlat">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"></path></svg>
+                </button>
                 <label class="sr-only" for="message-input">Mesajınız</label>
                 <textarea id="message-input" rows="1" maxlength="4000" placeholder="Bir mesaj yaz…"></textarea>
                 <button class="send-button" type="submit" aria-label="Mesajı gönder" title="Mesajı gönder">
