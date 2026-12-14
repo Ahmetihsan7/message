@@ -8,6 +8,13 @@
     <link rel="manifest" href="./manifest.json">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="./styles.css">
+    <script>
+      window.addEventListener("beforeinstallprompt", function (event) {
+        event.preventDefault();
+        window.yanyanaInstallPrompt = event;
+        window.dispatchEvent(new Event("yanyana-install-available"));
+      });
+    </script>
     <title>Yanyana — Mesajlaşma</title>
   </head>
   <body>
@@ -104,7 +111,9 @@
               <div class="brand-mark brand-mark-small" aria-hidden="true">Y</div>
               <span>yanyana</span>
             </div>
-            <button id="signout-button" class="icon-button" type="button" aria-label="Hesaptan çıkış yap" title="Çıkış yap">↪</button>
+            <button id="settings-button" class="icon-button" type="button" aria-label="Ayarlar" title="Ayarlar">
+              <span aria-hidden="true">⚙</span>
+            </button>
           </header>
           <div class="my-profile">
             <div id="profile-avatar" class="avatar avatar-large">Y</div>
@@ -112,7 +121,6 @@
               <strong id="profile-display-name"></strong>
               <span id="profile-handle"></span>
             </div>
-            <button id="edit-profile-button" class="profile-edit" type="button" aria-label="Profili düzenle" title="Profili düzenle">···</button>
           </div>
           <button id="share-app-button" class="invite-app-button" type="button">
             <span class="invite-app-icon" aria-hidden="true">↗</span>
@@ -122,21 +130,6 @@
             <span aria-hidden="true">🔔</span>
             <span><strong>Bildirimler</strong><small id="notification-status">Kontrol ediliyor…</small></span>
           </button>
-          <details class="appearance-settings">
-            <summary>Görünüm ayarları</summary>
-            <label for="chat-background">Sohbet arka planı</label>
-            <select id="chat-background">
-              <option value="#fdfdff">Açık</option>
-              <option value="#f3edff">Lila</option>
-              <option value="#e7f5ef">Nane</option>
-              <option value="#eaf3ff">Mavi</option>
-              <option value="#fff1ed">Şeftali</option>
-              <option value="#fff7df">Krem</option>
-            </select>
-            <label for="font-size">Yazı boyutu: <span id="font-size-value">120%</span></label>
-            <input id="font-size" type="range" min="100" max="160" step="10" value="120">
-            <p>Bu ayarlar yalnızca bu cihazı etkiler.</p>
-          </details>
           <div class="sidebar-title-row">
             <h2>Mesajlar</h2>
             <button id="group-mode-button" class="new-chat-button" type="button" aria-label="Grup sohbeti oluştur" title="Grup sohbeti oluştur">＋</button>
@@ -201,6 +194,7 @@
                 <p id="chat-subtitle"> </p>
               </div>
               <button id="share-invite" class="share-button" type="button" hidden>＋ Davet et</button>
+              <button id="chat-settings-button" class="icon-button chat-menu-button" type="button" aria-label="Sohbet ayarları" title="Sohbet ayarları">⋮</button>
             </header>
             <div id="chat-error" class="notice notice-error chat-notice" role="alert" hidden></div>
             <div id="messages" class="messages" aria-live="polite" aria-label="Mesajlar"></div>
@@ -260,6 +254,53 @@
       </section>
     </main>
     <div id="toast" class="toast" role="status" hidden></div>
+    <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
+      <header class="settings-header">
+        <div><p>YANYANA</p><h2 id="settings-title">Ayarlar</h2></div>
+        <button id="settings-close" class="icon-button" type="button" aria-label="Ayarları kapat">×</button>
+      </header>
+      <section class="settings-card">
+        <h3>Hesabım</h3>
+        <div class="settings-account"><div id="settings-avatar" class="avatar avatar-large">Y</div><div><strong id="settings-name"></strong><span id="settings-username"></span></div></div>
+        <div class="settings-detail"><span>E-posta</span><strong id="settings-email"></strong></div>
+        <button id="edit-profile-button" class="settings-link" type="button">Profili düzenle <span aria-hidden="true">→</span></button>
+      </section>
+      <section class="settings-card">
+        <h3>Yazı görünümü</h3>
+        <label for="font-family">Yazı tipi</label>
+        <select id="font-family">
+          <option value="default">Yanyana</option>
+          <option value="rounded">Yuvarlak</option>
+          <option value="serif">Klasik</option>
+          <option value="mono">Daktilo</option>
+        </select>
+        <label for="font-size">Yazı boyutu: <span id="font-size-value">120%</span></label>
+        <input id="font-size" type="range" min="100" max="160" step="10" value="120">
+        <p>Yazı görünümü yalnızca bu cihazda saklanır.</p>
+        <p id="settings-error" class="notice notice-error" role="alert" hidden></p>
+      </section>
+      <section class="settings-card">
+        <h3>Uygulama</h3>
+        <p id="install-status"></p>
+        <button id="install-button" class="settings-link" type="button" hidden>Uygulamayı yükle <span aria-hidden="true">→</span></button>
+        <p id="application-error" class="notice notice-error" role="alert" hidden></p>
+        <button id="signout-button" class="settings-link signout-link" type="button">Hesaptan çıkış yap <span aria-hidden="true">→</span></button>
+      </section>
+    </dialog>
+    <dialog id="chat-settings-dialog" class="settings-dialog" aria-labelledby="chat-settings-title">
+      <header class="settings-header">
+        <div><p>SOHBETİN GÖRÜNÜMÜ</p><h2 id="chat-settings-title">Renkleri özelleştir</h2></div>
+        <button id="chat-settings-close" class="icon-button" type="button" aria-label="Sohbet ayarlarını kapat">×</button>
+      </header>
+      <section class="settings-card color-settings">
+        <label for="chat-background"><span>Arka plan<small>Sohbetin zemin rengi</small></span><input id="chat-background" type="color" value="#fdfdff"></label>
+        <label for="sent-bubble-color"><span>Gönderilen mesajlar<small>Senin mesaj kutucukların</small></span><input id="sent-bubble-color" type="color" value="#7657e8"></label>
+        <label for="received-bubble-color"><span>Gelen mesajlar<small>Arkadaşının mesaj kutucukları</small></span><input id="received-bubble-color" type="color" value="#ffffff"></label>
+        <p>Renkler yalnızca bu sohbet ve bu cihaz için geçerlidir.</p>
+        <p id="chat-settings-error" class="notice notice-error" role="alert" hidden></p>
+        <button id="reset-chat-colors" class="settings-link" type="button">Varsayılan renklere dön <span aria-hidden="true">↺</span></button>
+      </section>
+    </dialog>
     <dialog id="edit-message-dialog" class="edit-message-dialog" aria-labelledby="edit-message-title">
       <form id="edit-message-form">
         <div class="edit-message-heading">

@@ -55,7 +55,8 @@ function createApp() {
     querySelectorAll() { return []; },
     addEventListener() {}
   };
-  const window = { setTimeout, clearTimeout, setInterval, clearInterval };
+  const window = { setTimeout, clearTimeout, setInterval, clearInterval, addEventListener() {}, matchMedia: () => ({ matches: false }) };
+  const storage = new Map();
   class TestUrl extends URL {}
   TestUrl.createObjectURL = () => "blob:test";
   TestUrl.revokeObjectURL = () => {};
@@ -65,7 +66,11 @@ function createApp() {
   }
   const context = vm.createContext({
     window, document, navigator: {}, console, URL: TestUrl, Blob, Image: TestImage, Intl, atob, setTimeout, clearTimeout,
-    localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+    localStorage: {
+      getItem(key) { return storage.has(key) ? storage.get(key) : null; },
+      setItem(key, value) { storage.set(key, value); },
+      removeItem(key) { storage.delete(key); }
+    },
     crypto: { randomUUID: () => "test-file" }
   });
   const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8")
@@ -76,7 +81,8 @@ function createApp() {
     setAttachment, clearAttachment, sendMessage, startRecording, addMediaToBubble,
     addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply,
     enableNotifications, disableNotifications, startMessageEdit, applyMessageUpdate, buildMessageElement,
-    selectPhotoEmoji, startApp
+    selectPhotoEmoji, startApp, showView, openRoom, loadRoomAppearance, saveRoomColor, colorText,
+    loadAppearance
   };`, context);
   return { ...context.testApi, document, element, context };
 }
@@ -649,6 +655,117 @@ test("appearance settings apply locally and reject invalid values", () => {
   app.applyAppearance("invalid", 900);
   assert.equal(properties["--chat-background"], "#fdfdff");
   assert.equal(properties["--text-scale"], "1.2");
+});
+
+test("room colors persist separately and use readable text colors", () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  const properties = {};
+  app.document.documentElement.style.setProperty = (name, value) => { properties[name] = value; };
+  app.loadRoomAppearance("room");
+  app.saveRoomColor("background", "#123456");
+  app.saveRoomColor("sent", "#ffffff");
+  app.saveRoomColor("received", "#000000");
+  assert.equal(properties["--sent-bubble-text"], "#000000");
+  assert.equal(properties["--received-bubble-text"], "#ffffff");
+  app.state.currentRoom = { id: "other-room" };
+  app.loadRoomAppearance("other-room");
+  assert.equal(properties["--chat-background"], "#fdfdff");
+  app.saveRoomColor("background", "#abcdef");
+  app.state.currentRoom = { id: "room" };
+  app.loadRoomAppearance("room");
+  assert.equal(properties["--chat-background"], "#123456");
+  assert.equal(properties["--sent-bubble-background"], "#ffffff");
+  app.state.user = { id: "other-user" };
+  app.loadRoomAppearance("room");
+  assert.equal(properties["--chat-background"], "#fdfdff");
+});
+
+test("custom colors choose text with at least 4.5:1 contrast", () => {
+  const app = createApp();
+  function luminance(hex) {
+    const channels = [1, 3, 5].map((offset) => {
+      const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  }
+  for (const color of ["#000000", "#777777", "#767676", "#ffff00", "#123456", "#ffffff"]) {
+    const values = [luminance(color), luminance(app.colorText(color))].sort((a, b) => b - a);
+    assert.ok((values[0] + 0.05) / (values[1] + 0.05) >= 4.5, color);
+  }
+});
+
+test("settings show account details and retain font preference", () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.state.user.email = "test@example.com";
+  app.state.profile = { display_name: "Test", username: "test" };
+  app.element("#settings-button").click();
+  assert.equal(app.element("#settings-email").textContent, "test@example.com");
+  assert.equal(app.element("#settings-username").textContent, "@test");
+  app.element("#font-family").value = "serif";
+  app.element("#font-size").value = "130";
+  app.element("#font-family").listeners.change();
+  app.applyAppearance("#fdfdff", 120, "default");
+  app.loadAppearance();
+  assert.equal(app.element("#font-family").value, "serif");
+  assert.equal(app.element("#font-size-value").textContent, "130%");
+  assert.match(app.element("#install-status").textContent, /Uygulamayı yükle/);
+});
+
+test("settings offer the browser install prompt when available", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.state.profile = { display_name: "Test", username: "test" };
+  let prompted = false;
+  app.context.window.yanyanaInstallPrompt = {
+    prompt: async () => { prompted = true; },
+    userChoice: Promise.resolve({ outcome: "accepted" })
+  };
+  app.element("#settings-button").click();
+  assert.equal(app.element("#install-button").hidden, false);
+  await app.element("#install-button").click();
+  assert.equal(prompted, true);
+  assert.equal(app.element("#install-button").hidden, true);
+});
+
+test("failed room color storage preserves the previous color and reports the error", () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.saveRoomColor("background", "#123456");
+  app.context.localStorage.setItem = () => { throw new Error("storage full"); };
+  app.saveRoomColor("background", "#abcdef");
+  assert.equal(app.state.roomAppearance.background, "#123456");
+  assert.match(app.element("#chat-settings-error").textContent, /storage full/);
+});
+
+test("opening home and a loaded conversation does not focus a text field", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.state.currentRoom = null;
+  let focused = false;
+  app.element("#user-search").focus = () => { focused = true; };
+  app.element("#message-input").focus = () => { focused = true; };
+  app.state.client.from = (table) => {
+    let columns;
+    return {
+      select(value) { columns = value; return this; },
+      eq() { return this; },
+      order() { return this; },
+      async limit() { return { data: [], error: null }; },
+      async range() { return { data: [], error: null }; },
+      then(resolve) {
+        const data = table === "room_members" && columns !== "room_id"
+          ? [{ user_id: "sender", display_name: "Test", joined_at: "2026-01-01" }] : [];
+        return Promise.resolve({ data, error: null }).then(resolve);
+      }
+    };
+  };
+  app.showView("home");
+  await app.openRoom({ id: "room", chat_type: "direct" });
+  assert.equal(focused, false);
+  assert.equal(app.state.currentRoom.id, "room");
 });
 
 test("attachments reject unsupported, empty and oversized files", () => {

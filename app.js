@@ -2,6 +2,7 @@ const CONFIG_KEY = "yanyana.supabase-config";
 const PENDING_PROFILE_KEY = "yanyana.pending-profile";
 const REFERRAL_KEY = "yanyana.pending-referral";
 const APPEARANCE_KEY = "yanyana.appearance";
+const ROOM_APPEARANCE_KEY = "yanyana.room-appearance";
 const USERNAME_PATTERN = /^[a-z0-9_]{3,24}$/;
 const MEDIA_BUCKET = "yanyana-chat-media";
 const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
@@ -9,6 +10,12 @@ const MAX_RECORDING_SECONDS = 120;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const AUDIO_TYPES = new Set(["audio/webm", "audio/ogg", "audio/mp4"]);
 const BACKGROUNDS = new Set(["#fdfdff", "#f3edff", "#e7f5ef", "#eaf3ff", "#fff1ed", "#fff7df"]);
+const FONT_FAMILIES = {
+  default: 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+  rounded: 'ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif',
+  serif: 'Georgia, "Times New Roman", serif',
+  mono: 'ui-monospace, "Courier New", monospace'
+};
 
 const views = {
   setup: document.querySelector("#setup-view"),
@@ -22,6 +29,8 @@ const state = {
   user: null,
   profile: null,
   currentRoom: null,
+  defaultChatBackground: "#fdfdff",
+  roomAppearance: {},
   members: new Map(),
   messages: [],
   pendingMessageUpdates: new Map(),
@@ -69,7 +78,6 @@ function showView(name) {
     element.hidden = key !== name;
   });
   document.querySelector("#loading-view").hidden = true;
-  if (name === "home") document.querySelector("#user-search").focus({ preventScroll: true });
 }
 
 function showNotice(id, message, kind) {
@@ -148,22 +156,31 @@ function normalizeRpcRow(data) {
   return Array.isArray(data) ? data[0] : data;
 }
 
-function applyAppearance(background, fontSize) {
+function applyAppearance(background, fontSize, fontFamily) {
   const color = BACKGROUNDS.has(background) ? background : "#fdfdff";
   const size = Number(fontSize);
   const percent = Number.isFinite(size) && size >= 100 && size <= 160 && size % 10 === 0 ? size : 120;
-  document.documentElement.style.setProperty("--chat-background", color);
+  const font = Object.prototype.hasOwnProperty.call(FONT_FAMILIES, fontFamily) ? fontFamily : "default";
+  state.defaultChatBackground = color;
+  if (!state.currentRoom) document.documentElement.style.setProperty("--chat-background", color);
   document.documentElement.style.setProperty("--text-scale", String(percent / 100));
-  document.querySelector("#chat-background").value = color;
+  document.documentElement.style.setProperty("--app-font", FONT_FAMILIES[font]);
+  document.querySelector("#font-family").value = font;
   document.querySelector("#font-size").value = String(percent);
   document.querySelector("#font-size-value").textContent = `${percent}%`;
 }
 
 function saveAppearance() {
-  const background = document.querySelector("#chat-background").value;
+  const background = state.defaultChatBackground;
   const fontSize = Number(document.querySelector("#font-size").value);
-  applyAppearance(background, fontSize);
-  localStorage.setItem(APPEARANCE_KEY, JSON.stringify({ background, fontSize }));
+  const fontFamily = document.querySelector("#font-family").value;
+  try {
+    localStorage.setItem(APPEARANCE_KEY, JSON.stringify({ background, fontSize, fontFamily }));
+    applyAppearance(background, fontSize, fontFamily);
+    clearNotice("settings-error");
+  } catch (error) {
+    showNotice("settings-error", `Ayarlar kaydedilemedi: ${displayError(error)}`);
+  }
 }
 
 function loadAppearance() {
@@ -173,7 +190,75 @@ function loadAppearance() {
   } catch {
     localStorage.removeItem(APPEARANCE_KEY);
   }
-  applyAppearance(settings?.background, settings?.fontSize);
+  applyAppearance(settings?.background, settings?.fontSize, settings?.fontFamily);
+}
+
+function roomAppearanceKey(roomId) {
+  return `${ROOM_APPEARANCE_KEY}:${state.user.id}:${roomId}`;
+}
+
+function isColor(value) {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+function colorText(color) {
+  const channels = [1, 3, 5].map((offset) => {
+    const channel = parseInt(color.slice(offset, offset + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  return luminance > 0.179 ? "#000000" : "#ffffff";
+}
+
+function applyRoomAppearance(settings) {
+  const background = isColor(settings.background) ? settings.background : state.defaultChatBackground;
+  const sent = isColor(settings.sent) ? settings.sent : null;
+  const received = isColor(settings.received) ? settings.received : null;
+  const style = document.documentElement.style;
+  style.setProperty("--chat-background", background);
+  style.setProperty("--chat-meta-text", colorText(background));
+  style.setProperty("--sent-bubble-background", sent || "linear-gradient(145deg, #8469e8, #6d50d3)");
+  style.setProperty("--sent-bubble-text", sent ? colorText(sent) : "#ffffff");
+  style.setProperty("--received-bubble-background", received || "#ffffff");
+  style.setProperty("--received-bubble-text", received ? colorText(received) : "#343449");
+  document.querySelector("#chat-background").value = background;
+  document.querySelector("#sent-bubble-color").value = sent || "#7657e8";
+  document.querySelector("#received-bubble-color").value = received || "#ffffff";
+}
+
+function loadRoomAppearance(roomId) {
+  state.roomAppearance = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(roomAppearanceKey(roomId)) || "null");
+    if (saved !== null) {
+      if (typeof saved !== "object" || Array.isArray(saved)
+          || ["background", "sent", "received"].some((key) => saved[key] !== undefined && !isColor(saved[key]))) {
+        throw new Error("Kayıtlı renkler geçersiz.");
+      }
+      state.roomAppearance = saved;
+    }
+  } catch (error) {
+    showNotice("chat-error", `Sohbet renkleri okunamadı: ${displayError(error)}`);
+  }
+  applyRoomAppearance(state.roomAppearance);
+}
+
+function saveRoomColor(key, value) {
+  if (!state.currentRoom) return;
+  if (!isColor(value)) {
+    showNotice("chat-settings-error", "Lütfen geçerli bir renk seçin.");
+    return;
+  }
+  const settings = { ...state.roomAppearance, [key]: value };
+  try {
+    localStorage.setItem(roomAppearanceKey(state.currentRoom.id), JSON.stringify(settings));
+    state.roomAppearance = settings;
+    applyRoomAppearance(settings);
+    clearNotice("chat-settings-error");
+  } catch (error) {
+    applyRoomAppearance(state.roomAppearance);
+    showNotice("chat-settings-error", `Renk kaydedilemedi: ${displayError(error)}`);
+  }
 }
 
 async function connectToSupabase(config) {
@@ -1639,6 +1724,7 @@ async function openRoom(room) {
   window.clearTimeout(state.readTimer);
   if (state.messageObserver) state.messageObserver.disconnect();
   state.currentRoom = room;
+  loadRoomAppearance(room.id);
   state.messages = [];
   state.pendingMessageUpdates.clear();
   state.members = new Map();
@@ -1709,7 +1795,6 @@ async function openRoom(room) {
   } catch (loadError) {
     showNotice("home-error", displayError(loadError));
   }
-  document.querySelector("#message-input").focus({ preventScroll: true });
 }
 
 async function loadReadReceipts(roomId) {
@@ -2083,8 +2168,71 @@ document.querySelector("#group-form").addEventListener("submit", async (event) =
   }
 });
 
-document.querySelector("#chat-background").addEventListener("change", saveAppearance);
 document.querySelector("#font-size").addEventListener("input", saveAppearance);
+document.querySelector("#font-family").addEventListener("change", saveAppearance);
+
+function refreshInstallStatus() {
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  document.querySelector("#install-status").textContent = standalone
+    ? "Uygulama modunda kullanıyorsun."
+    : "Google çubuğu görünüyorsa Chrome menüsünden «Uygulamayı yükle» seçeneğini kullan; ardından uygulamayı yeni simgesinden aç.";
+  document.querySelector("#install-button").hidden = standalone || !window.yanyanaInstallPrompt;
+}
+
+window.addEventListener("yanyana-install-available", refreshInstallStatus);
+window.addEventListener("appinstalled", () => {
+  window.yanyanaInstallPrompt = null;
+  refreshInstallStatus();
+});
+document.querySelector("#install-button").addEventListener("click", async () => {
+  const prompt = window.yanyanaInstallPrompt;
+  if (!prompt) return;
+  try {
+    await prompt.prompt();
+    await prompt.userChoice;
+    window.yanyanaInstallPrompt = null;
+    refreshInstallStatus();
+  } catch (error) {
+    showNotice("application-error", `Uygulama yüklenemedi: ${displayError(error)}`);
+  }
+});
+document.querySelector("#settings-button").addEventListener("click", () => {
+  if (!state.profile || !state.user) return;
+  document.querySelector("#settings-avatar").textContent = state.profile.display_name.trim().charAt(0).toLocaleUpperCase("tr-TR");
+  document.querySelector("#settings-name").textContent = state.profile.display_name;
+  document.querySelector("#settings-username").textContent = `@${state.profile.username}`;
+  document.querySelector("#settings-email").textContent = state.user.email || "E-posta bulunamadı";
+  clearNotice("settings-error");
+  clearNotice("application-error");
+  refreshInstallStatus();
+  document.querySelector("#settings-dialog").showModal();
+});
+document.querySelector("#settings-close").addEventListener("click", () => {
+  document.querySelector("#settings-dialog").close();
+});
+document.querySelector("#chat-settings-button").addEventListener("click", () => {
+  if (!state.currentRoom) return;
+  clearNotice("chat-settings-error");
+  document.querySelector("#chat-settings-dialog").showModal();
+});
+document.querySelector("#chat-settings-close").addEventListener("click", () => {
+  document.querySelector("#chat-settings-dialog").close();
+});
+document.querySelector("#chat-background").addEventListener("change", (event) => saveRoomColor("background", event.currentTarget.value));
+document.querySelector("#sent-bubble-color").addEventListener("change", (event) => saveRoomColor("sent", event.currentTarget.value));
+document.querySelector("#received-bubble-color").addEventListener("change", (event) => saveRoomColor("received", event.currentTarget.value));
+document.querySelector("#reset-chat-colors").addEventListener("click", () => {
+  if (!state.currentRoom) return;
+  try {
+    localStorage.removeItem(roomAppearanceKey(state.currentRoom.id));
+    state.roomAppearance = {};
+    applyRoomAppearance(state.roomAppearance);
+    clearNotice("chat-settings-error");
+  } catch (error) {
+    showNotice("chat-settings-error", `Renkler sıfırlanamadı: ${displayError(error)}`);
+  }
+});
+
 document.querySelector("#notification-button").addEventListener("click", async () => {
   const button = document.querySelector("#notification-button");
   const enabled = button.dataset.enabled === "true";
@@ -2283,17 +2431,18 @@ document.querySelector("#start-chat-button").addEventListener("click", () => {
 
 document.querySelector("#signout-button").addEventListener("click", async () => {
   if (!prepareRoomChange()) return;
+  clearNotice("application-error");
   stopTyping();
   await state.typingRequests;
   try {
     await disableNotifications();
   } catch (error) {
-    showNotice("home-error", `Bildirimler kapatılamadığı için çıkış yapılmadı: ${displayError(error)}`);
+    showNotice("application-error", `Bildirimler kapatılamadığı için çıkış yapılmadı: ${displayError(error)}`);
     return;
   }
   const { error } = await state.client.auth.signOut();
   if (error) {
-    showNotice("home-error", displayError(error));
+    showNotice("application-error", displayError(error));
     return;
   }
   if (state.inboxSubscription) await state.client.removeChannel(state.inboxSubscription);
@@ -2305,6 +2454,7 @@ document.querySelector("#signout-button").addEventListener("click", async () => 
   document.querySelector("#chat-active").hidden = true;
   document.querySelector("#home-view").classList.remove("chat-selected");
   document.querySelector("#chat-empty").hidden = false;
+  document.querySelector("#settings-dialog").close();
   switchAuthTab("login");
   showView("auth");
 });
@@ -2313,6 +2463,7 @@ document.querySelector("#share-app-button").addEventListener("click", shareAppIn
 
 document.querySelector("#edit-profile-button").addEventListener("click", () => {
   if (!prepareRoomChange()) return;
+  document.querySelector("#settings-dialog").close();
   stopTyping();
   if (state.messageObserver) state.messageObserver.disconnect();
   document.querySelector("#profile-name").value = state.profile.display_name;
