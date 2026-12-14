@@ -53,7 +53,9 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 
 1. Supabase SQL Editor'de `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını sırasıyla çalıştırın. Daha önce uygulanmışlarsa tekrar çalıştırılabilir. Mevcut hesap ve mesajlar silinmez. Bildirimler için yukarıdaki Edge Function kurulumu da gereklidir.
 2. Güncellenmiş uygulama dosyalarını Vercel'e bağlı GitHub deposuna gönderin. Vercel yeni sürümü otomatik yayınlar.
-3. Her iki kullanıcı uygulamayı kapatıp yeniden açmalıdır. Eski uygulama sürümü okundu ve yazıyor bilgisi göndermez.
+3. Uygulama açılışta yeni sürümü kontrol eder. Yeni sürüm hazırsa **Güncelle** düğmesine basın; uygulama yeniden açılır. İnternet veya indirme hatasında bağlantıyı kontrol edip **Tekrar dene** seçeneğini kullanın. Uygulama arka plandan döndüğünde de güncellemeleri kontrol eder; gönderilmemiş taslak veya devam eden işlem varsa güncellemeyi bunlar tamamlanana kadar erteler.
+
+Yeni bir istemci sürümü yayınlarken `sw.js` içindeki `CACHE_NAME` sürümünü artırın ve yeni uygulama dosyalarını `APP_SHELL` listesine ekleyin. Dosyaları ve servis çalışanını aynı yayınla yükleyin; aksi halde kullanıcılar eski dosyaları görmeye devam edebilir. Kurulu uygulamanın ana ekran simgesinin yenilenme zamanına Android ve Chrome karar verir; güncelleme sonrasında simgenin hemen değişmesi garanti değildir.
 
 ## Gizlilik ve sınırlar
 

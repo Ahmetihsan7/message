@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-function createApp() {
+function createApp(serviceWorker = null) {
   const elements = new Map();
   function makeElement() {
     return {
@@ -55,7 +55,7 @@ function createApp() {
     querySelectorAll() { return []; },
     addEventListener() {}
   };
-  const window = { setTimeout, clearTimeout, setInterval, clearInterval, addEventListener() {}, matchMedia: () => ({ matches: false }) };
+  const window = { setTimeout, clearTimeout, setInterval, clearInterval, addEventListener() {}, matchMedia: (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" }), location: { reload() {} } };
   const storage = new Map();
   class TestUrl extends URL {}
   TestUrl.createObjectURL = () => "blob:test";
@@ -65,7 +65,7 @@ function createApp() {
     set src(value) { Promise.resolve().then(() => this.onload()); }
   }
   const context = vm.createContext({
-    window, document, navigator: {}, console, URL: TestUrl, Blob, Image: TestImage, Intl, atob, setTimeout, clearTimeout,
+    window, document, navigator: serviceWorker ? { serviceWorker } : {}, console, URL: TestUrl, Blob, Image: TestImage, Intl, atob, setTimeout, clearTimeout,
     localStorage: {
       getItem(key) { return storage.has(key) ? storage.get(key) : null; },
       setItem(key, value) { storage.set(key, value); },
@@ -74,7 +74,7 @@ function createApp() {
     crypto: { randomUUID: () => "test-file" }
   });
   const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8")
-    .replace(/^startApp\(\);$/m, "");
+    .replace(/^bootApp\(\);$/m, "");
   vm.runInContext(`${source}\nthis.testApi = {
     state, views, isReadByAll, addReadReceipt, queueReadReceipt,
     flushReadReceipts, noteTyping, stopTyping, applyAppearance,
@@ -82,7 +82,7 @@ function createApp() {
     addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply,
     enableNotifications, disableNotifications, startMessageEdit, applyMessageUpdate, buildMessageElement,
     selectPhotoEmoji, startApp, showView, openRoom, loadRoomAppearance, saveRoomColor, colorText,
-    loadAppearance
+    loadAppearance, bootApp, checkUpdatesOnResume, scheduleDeferredUpdate
   };`, context);
   return { ...context.testApi, document, element, context };
 }
@@ -93,6 +93,161 @@ function setupRoom(app, rpc) {
   app.state.client = { rpc };
   app.views.home.hidden = false;
 }
+
+function mockServiceWorker(registration) {
+  const listeners = {};
+  return {
+    controller: registration.active,
+    ready: Promise.resolve(registration),
+    async register() { return registration; },
+    addEventListener(type, callback) { listeners[type] = callback; },
+    changeController(worker) {
+      this.controller = worker;
+      listeners.controllerchange();
+    }
+  };
+}
+
+test("first installation starts without asking for an update", async () => {
+  const registration = { active: null, waiting: null, async update() {} };
+  const serviceWorker = mockServiceWorker(registration);
+  serviceWorker.ready = Promise.resolve().then(() => { registration.active = {}; return registration; });
+  const app = createApp(serviceWorker);
+  await app.bootApp();
+  assert.notEqual(app.element("#update-dialog").open, true);
+  assert.equal(app.views.setup.hidden, false);
+});
+
+test("startup keeps the animation visible for four seconds unless motion is reduced", async () => {
+  const registration = { active: {}, waiting: null, async update() {} };
+  const app = createApp(mockServiceWorker(registration));
+  let finishAnimation;
+  app.context.window.matchMedia = () => ({ matches: false });
+  app.context.window.setTimeout = (callback, delay) => {
+    assert.equal(delay, 4000);
+    finishAnimation = callback;
+  };
+  const boot = app.bootApp();
+  await new Promise(setImmediate);
+  assert.notEqual(app.element("#loading-view").hidden, true);
+  finishAnimation();
+  await boot;
+  assert.equal(app.element("#loading-view").hidden, true);
+});
+
+test("a waiting update requires approval before activating and reloading", async () => {
+  let message;
+  const waiting = { postMessage(value) { message = value; } };
+  const registration = { active: {}, waiting, async update() {} };
+  const serviceWorker = mockServiceWorker(registration);
+  const app = createApp(serviceWorker);
+  let reloads = 0;
+  app.context.window.location.reload = () => { reloads += 1; };
+  await app.bootApp();
+  assert.equal(app.element("#update-dialog").open, true);
+  assert.equal(message, undefined);
+  assert.equal(reloads, 0);
+  app.element("#update-button").click();
+  assert.equal(message.type, "ACTIVATE_UPDATE");
+  assert.equal(reloads, 0);
+  serviceWorker.changeController(waiting);
+  assert.equal(reloads, 1);
+});
+
+test("a failed startup update check shows a retry and can recover", async () => {
+  let failing = true;
+  const registration = { active: {}, waiting: null, async update() {
+    if (failing) throw new Error("offline");
+  } };
+  const app = createApp(mockServiceWorker(registration));
+  await app.bootApp();
+  assert.match(app.element("#startup-error").textContent, /offline/);
+  assert.equal(app.element("#startup-retry").hidden, false);
+  failing = false;
+  await app.bootApp();
+  assert.equal(app.element("#startup-retry").hidden, true);
+  assert.equal(app.views.setup.hidden, false);
+});
+
+test("an update found on return waits until a message draft is finished", async () => {
+  const registration = { active: {}, waiting: null, async update() {} };
+  const app = createApp(mockServiceWorker(registration));
+  await app.bootApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.element("#message-input").value = "Gönderilmemiş mesaj";
+  registration.waiting = {};
+  await app.checkUpdatesOnResume();
+  assert.notEqual(app.element("#update-dialog").open, true);
+  assert.equal(app.element("#message-input").value, "Gönderilmemiş mesaj");
+  app.element("#message-input").value = "";
+  app.scheduleDeferredUpdate();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(app.element("#update-dialog").open, true);
+});
+
+test("an update approved in another tab does not discard an active draft", async () => {
+  const registration = { active: {}, waiting: null, async update() {} };
+  const serviceWorker = mockServiceWorker(registration);
+  const app = createApp(serviceWorker);
+  await app.bootApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.element("#message-input").value = "Taslak";
+  serviceWorker.changeController({});
+  assert.notEqual(app.element("#update-dialog").open, true);
+  assert.equal(app.element("#message-input").value, "Taslak");
+  app.element("#message-input").value = "";
+  app.scheduleDeferredUpdate();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(app.element("#update-dialog").open, true);
+  let reloads = 0;
+  app.context.window.location.reload = () => { reloads += 1; };
+  app.element("#update-button").click();
+  assert.equal(reloads, 1);
+});
+
+test("service worker waits for approval and serves the installed shell from its own cache", async () => {
+  const listeners = {};
+  const keysDeleted = [];
+  const requested = [];
+  let skips = 0;
+  let claimed = 0;
+  let added;
+  const cache = {
+    async addAll(requests) { added = requests; },
+    async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
+  };
+  const caches = {
+    async open(name) { assert.equal(name, "yanyana-shell-v21"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "unrelated-cache"]; },
+    async delete(key) { keysDeleted.push(key); }
+  };
+  const self = {
+    location: { origin: "https://example.test" },
+    registration: { scope: "https://example.test/" },
+    addEventListener(name, callback) { listeners[name] = callback; },
+    async skipWaiting() { skips += 1; },
+    clients: { async claim() { claimed += 1; } }
+  };
+  class TestRequest { constructor(url, options) { this.url = url; this.cache = options.cache; } }
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8"), { self, URL, Request: TestRequest, Response, caches });
+  let pending;
+  listeners.install({ waitUntil(promise) { pending = promise; } });
+  await pending;
+  assert.equal(skips, 0);
+  assert.ok(added.some((request) => request.url === "./app.js" && request.cache === "reload"));
+  listeners.message({ data: { type: "ACTIVATE_UPDATE" }, waitUntil(promise) { pending = promise; } });
+  await pending;
+  assert.equal(skips, 1);
+  listeners.activate({ waitUntil(promise) { pending = promise; } });
+  await pending;
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20"]);
+  assert.equal(claimed, 1);
+  listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
+  assert.equal(await pending, "cached app");
+  assert.deepEqual(requested, ["https://example.test/app.js"]);
+  listeners.fetch({ request: { method: "GET", url: "https://example.test/styles.css" }, respondWith(promise) { pending = promise; } });
+  assert.equal((await pending).status, 503);
+});
 
 test("startup shows loading instead of setup until the session and profile are ready", async () => {
   const app = createApp();

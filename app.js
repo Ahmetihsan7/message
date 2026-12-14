@@ -839,6 +839,7 @@ function clearAttachment() {
   document.querySelector("#edit-photo").hidden = true;
   document.querySelector("#photo-input").value = "";
   document.querySelector("#camera-input").value = "";
+  scheduleDeferredUpdate();
 }
 
 function setAttachment(blob, kind, replace = false) {
@@ -1076,6 +1077,7 @@ function cancelRecording() {
   button.classList.remove("recording");
   button.setAttribute("aria-label", "Ses kaydı başlat");
   button.title = "Ses kaydı başlat";
+  scheduleDeferredUpdate();
 }
 
 function prepareRoomChange() {
@@ -1360,6 +1362,7 @@ async function loadReplyMessages(roomId, messages) {
 function clearReplyTarget() {
   state.replyTarget = null;
   document.querySelector("#reply-preview").hidden = true;
+  scheduleDeferredUpdate();
 }
 
 function selectReply(message) {
@@ -1489,6 +1492,7 @@ document.querySelector("#edit-message-form").addEventListener("submit", async (e
     document.querySelector("#edit-message-save").disabled = false;
     document.querySelector("#edit-message-close").disabled = false;
     document.querySelector("#edit-message-cancel").disabled = false;
+    scheduleDeferredUpdate();
   }
 });
 
@@ -2375,6 +2379,7 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
     document.querySelector("#record-button").disabled = false;
     document.querySelector("#remove-attachment").disabled = false;
     document.querySelector("#edit-photo").disabled = false;
+    scheduleDeferredUpdate();
   }
 });
 
@@ -2383,6 +2388,7 @@ document.querySelector("#message-input").addEventListener("input", (event) => {
   input.style.height = "auto";
   input.style.height = `${Math.min(input.scrollHeight, 130)}px`;
   noteTyping();
+  scheduleDeferredUpdate();
 });
 
 document.querySelector("#message-input").addEventListener("blur", stopTyping);
@@ -2393,6 +2399,7 @@ document.addEventListener("visibilitychange", () => {
     if (state.currentRoom && state.pendingReads.size) {
       flushReadReceipts(state.currentRoom.id).catch((error) => showNotice("chat-error", displayError(error)));
     }
+    checkUpdatesOnResume();
   } else {
     stopTyping();
     if (state.recorder && state.recorder.state !== "inactive") {
@@ -2500,12 +2507,156 @@ async function startApp() {
   }
 }
 
-startApp();
+let startupAnimation = null;
+let startupRunning = false;
+let appStarted = false;
+let updateRegistration = null;
+let pendingUpdate = null;
+let updateChecking = false;
+let updateApplying = false;
+let updateTimer = null;
+let controllerChangedBeforeStart = false;
+let controlledWorker = navigator.serviceWorker?.controller || null;
 
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch((error) => {
-      console.error("Service worker registration failed:", error);
-    });
+async function waitForInstalling(registration) {
+  const worker = registration.installing;
+  if (!worker) return;
+  await new Promise((resolve, reject) => {
+    const check = () => {
+      if (worker.state === "installed" || worker.state === "activated") {
+        worker.removeEventListener("statechange", check);
+        resolve();
+      } else if (worker.state === "redundant") {
+        worker.removeEventListener("statechange", check);
+        reject(new Error("Yeni sürüm indirilemedi."));
+      }
+    };
+    worker.addEventListener("statechange", check);
+    check();
   });
 }
+
+async function findUpdate() {
+  if (!navigator.serviceWorker) throw new Error("Bu tarayıcı uygulama güncellemelerini desteklemiyor.");
+  const registration = await navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" });
+  updateRegistration = registration;
+  await waitForInstalling(registration);
+  if (registration.waiting && registration.active) return registration;
+  if (!registration.active) await navigator.serviceWorker.ready;
+  await registration.update();
+  await waitForInstalling(registration);
+  return registration.waiting && registration.active ? registration : null;
+}
+
+function hasPendingWork() {
+  return Boolean(state.isSending || state.editSaving || state.pendingAttachment || state.photoEditor
+    || state.recorder || state.recordingPending || state.recordingStream || state.replyTarget
+    || (state.currentRoom && document.querySelector("#message-input").value)
+    || document.querySelectorAll("dialog[open]:not(#update-dialog)").length);
+}
+
+function showRequiredUpdate(registration) {
+  pendingUpdate = registration;
+  if (appStarted && hasPendingWork()) {
+    showToast("Yeni sürüm hazır. Taslağını tamamladıktan sonra güncelleyebilirsin.");
+    return;
+  }
+  const dialog = document.querySelector("#update-dialog");
+  clearNotice("update-error");
+  if (!dialog.open) dialog.showModal();
+}
+
+function scheduleDeferredUpdate() {
+  if (!appStarted || !pendingUpdate) return;
+  window.setTimeout(() => {
+    if (pendingUpdate && !hasPendingWork()) showRequiredUpdate(pendingUpdate);
+  }, 0);
+}
+
+async function checkUpdatesOnResume() {
+  if (!appStarted || updateChecking || updateApplying || pendingUpdate) return;
+  updateChecking = true;
+  try {
+    const registration = await findUpdate();
+    if (registration) showRequiredUpdate(registration);
+  } catch (error) {
+    const notice = !views.home.hidden ? (state.currentRoom ? "chat-error" : "home-error")
+      : !views.auth.hidden ? "auth-error" : !views.profile.hidden ? "profile-error" : "setup-error";
+    showNotice(notice, `Güncelleme kontrol edilemedi: ${displayError(error)}`);
+  } finally {
+    updateChecking = false;
+  }
+}
+
+async function bootApp() {
+  if (startupRunning) return;
+  startupRunning = true;
+  const retry = document.querySelector("#startup-retry");
+  retry.hidden = true;
+  clearNotice("startup-error");
+  if (!startupAnimation) {
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    startupAnimation = new Promise((resolve) => window.setTimeout(resolve, reducedMotion ? 0 : 4000));
+  }
+  try {
+    const [, registration] = await Promise.all([startupAnimation, findUpdate()]);
+    if (registration || controllerChangedBeforeStart) {
+      showRequiredUpdate(registration || updateRegistration);
+      return;
+    }
+    appStarted = true;
+    await startApp();
+  } catch (error) {
+    showNotice("startup-error", `Güncelleme kontrol edilemedi: ${displayError(error)}`);
+    retry.hidden = false;
+  } finally {
+    startupRunning = false;
+  }
+}
+
+document.querySelector("#startup-retry").addEventListener("click", bootApp);
+document.querySelector("#update-dialog").addEventListener("cancel", (event) => event.preventDefault());
+document.querySelector("#update-button").addEventListener("click", () => {
+  if (!pendingUpdate || updateApplying) return;
+  const button = document.querySelector("#update-button");
+  clearNotice("update-error");
+  if (!pendingUpdate.waiting) {
+    window.location.reload();
+    return;
+  }
+  updateApplying = true;
+  button.disabled = true;
+  button.textContent = "Güncelleniyor…";
+  updateTimer = window.setTimeout(() => {
+    updateApplying = false;
+    button.disabled = false;
+    button.textContent = "Güncelle";
+    showNotice("update-error", "Güncelleme tamamlanamadı. İnternetini kontrol edip tekrar dene.");
+  }, 20000);
+  try {
+    pendingUpdate.waiting.postMessage({ type: "ACTIVATE_UPDATE" });
+  } catch (error) {
+    window.clearTimeout(updateTimer);
+    updateApplying = false;
+    button.disabled = false;
+    button.textContent = "Güncelle";
+    showNotice("update-error", `Güncelleme başlatılamadı: ${displayError(error)}`);
+  }
+});
+document.addEventListener("close", scheduleDeferredUpdate, true);
+
+if (navigator.serviceWorker) {
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    const previous = controlledWorker;
+    controlledWorker = navigator.serviceWorker.controller;
+    if (updateApplying) {
+      window.clearTimeout(updateTimer);
+      window.location.reload();
+    } else if (previous && previous !== controlledWorker) {
+      if (appStarted) showRequiredUpdate(updateRegistration);
+      else controllerChangedBeforeStart = true;
+    }
+  });
+}
+
+bootApp();

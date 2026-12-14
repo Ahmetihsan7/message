@@ -21,9 +21,18 @@
   <body>
     <main class="app-shell">
       <div id="loading-view" class="loading-view" role="status" aria-live="polite">
-        <div class="brand-mark" aria-hidden="true">Y</div>
+        <div class="loading-scene" aria-hidden="true">
+          <div class="loading-person loading-person-left"><img src="./icon-v3-512.png" alt=""></div>
+          <div class="loading-person loading-person-right"><img src="./icon-v3-512.png" alt=""></div>
+          <span class="loading-message loading-message-left">•••</span>
+          <span class="loading-message loading-message-right">•••</span>
+          <span class="loading-smile loading-smile-left">☺</span>
+          <span class="loading-smile loading-smile-right">☺</span>
+        </div>
         <strong>yanyana</strong>
         <span>Uygulama açılıyor…</span>
+        <p id="startup-error" class="notice notice-error" role="alert" hidden></p>
+        <button id="startup-retry" class="button button-primary" type="button" hidden>Tekrar dene</button>
         <noscript>Uygulamayı kullanmak için JavaScript'i etkinleştirin.</noscript>
       </div>
       <section id="setup-view" class="view setup-view" hidden>
@@ -255,6 +264,13 @@
       </section>
     </main>
     <div id="toast" class="toast" role="status" hidden></div>
+    <dialog id="update-dialog" class="settings-dialog update-dialog" aria-labelledby="update-title" aria-describedby="update-description">
+      <div class="update-symbol" aria-hidden="true">↻</div>
+      <h2 id="update-title">Yeni sürüm hazır</h2>
+      <p id="update-description">Yanyana'nın yeni sürümü mevcut. Devam etmek için uygulamayı güncelle.</p>
+      <p id="update-error" class="notice notice-error" role="alert" hidden></p>
+      <button id="update-button" class="button button-primary" type="button">Güncelle</button>
+    </dialog>
     <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
       <header class="settings-header">
         <div><p>YANYANA</p><h2 id="settings-title">Ayarlar</h2></div>
