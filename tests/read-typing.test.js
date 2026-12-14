@@ -402,6 +402,39 @@ test("push notifications do not reveal message content and open the application"
   assert.equal(opened, "https://example.test/");
 });
 
+test("push notifications are suppressed only while this app is visible", async () => {
+  const listeners = {};
+  const notifications = [];
+  let windows = [];
+  const self = {
+    addEventListener(name, callback) { listeners[name] = callback; },
+    registration: {
+      scope: "https://example.test/app/",
+      async showNotification(title, options) { notifications.push({ title, options }); }
+    },
+    clients: { async matchAll() { return windows; } }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8"), { self, URL });
+  async function push() {
+    let pending;
+    listeners.push({ waitUntil(promise) { pending = promise; } });
+    await pending;
+  }
+  windows = [{ url: "https://example.test/app/", visibilityState: "visible" }];
+  await push();
+  assert.equal(notifications.length, 0);
+  windows = [
+    { url: "https://example.test/app/", visibilityState: "hidden" },
+    { url: "https://example.test/other", visibilityState: "visible" }
+  ];
+  await push();
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].options.body, "Yeni mesajın var");
+  windows = [];
+  await push();
+  assert.equal(notifications.length, 2);
+});
+
 test("photo messages open in a viewer, zoom, and clear on close", async () => {
   const app = createApp();
   app.state.client = { storage: { from: () => ({

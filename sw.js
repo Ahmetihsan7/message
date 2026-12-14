@@ -1,4 +1,4 @@
-const CACHE_NAME = "yanyana-shell-v12";
+const CACHE_NAME = "yanyana-shell-v13";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -39,11 +39,21 @@ self.addEventListener("fetch", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  event.waitUntil(self.registration.showNotification("Yanyana", {
-    body: "Yeni mesajın var",
-    icon: new URL("./icon-192.png", self.registration.scope).href,
-    badge: new URL("./icon-192.png", self.registration.scope).href
-  }));
+  event.waitUntil((async () => {
+    const scope = new URL(self.registration.scope);
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const visible = windows.some((client) => {
+      const url = new URL(client.url);
+      return client.visibilityState === "visible"
+        && url.origin === scope.origin && url.pathname.startsWith(scope.pathname);
+    });
+    if (visible) return;
+    await self.registration.showNotification("Yanyana", {
+      body: "Yeni mesajın var",
+      icon: new URL("./icon-192.png", self.registration.scope).href,
+      badge: new URL("./icon-192.png", self.registration.scope).href
+    });
+  })());
 });
 
 self.addEventListener("notificationclick", (event) => {
