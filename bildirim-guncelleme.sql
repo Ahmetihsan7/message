@@ -16,6 +16,7 @@ alter table public.push_subscriptions enable row level security;
 revoke all on public.push_subscriptions from anon, authenticated;
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
 grant select, delete on public.push_subscriptions to service_role;
+grant select (id) on public.messages to service_role;
 
 drop policy if exists "Users can read their push subscriptions" on public.push_subscriptions;
 create policy "Users can read their push subscriptions"

@@ -902,6 +902,27 @@ async function getMediaUrl(path, refresh = false) {
   return data.signedUrl;
 }
 
+let photoZoom = 1;
+
+function setPhotoZoom(value) {
+  photoZoom = Math.min(3, Math.max(1, value));
+  const image = document.querySelector("#photo-viewer-image");
+  image.classList.toggle("zoomed", photoZoom > 1);
+  image.style.width = photoZoom > 1 ? `${photoZoom * 100}%` : "";
+  document.querySelector("#photo-zoom-out").disabled = photoZoom === 1;
+  document.querySelector("#photo-zoom-in").disabled = photoZoom === 3;
+}
+
+document.querySelector("#photo-zoom-in").addEventListener("click", () => setPhotoZoom(photoZoom + 0.5));
+document.querySelector("#photo-zoom-out").addEventListener("click", () => setPhotoZoom(photoZoom - 0.5));
+document.querySelector("#photo-close").addEventListener("click", () => document.querySelector("#photo-viewer").close());
+document.querySelector("#photo-viewer").addEventListener("close", () => {
+  document.querySelector("#photo-viewer-image").removeAttribute("src");
+});
+document.querySelector("#photo-viewer-image").addEventListener("error", () => {
+  document.querySelector("#photo-viewer-error").hidden = false;
+});
+
 function addMediaToBubble(bubble, message) {
   const status = document.createElement("span");
   status.className = "media-error";
@@ -913,6 +934,24 @@ function addMediaToBubble(bubble, message) {
   if (message.message_kind === "image") {
     media.alt = "Sohbette paylaşılan fotoğraf";
     media.loading = "lazy";
+    const openPhoto = document.createElement("button");
+    openPhoto.type = "button";
+    openPhoto.className = "message-photo";
+    openPhoto.setAttribute("aria-label", "Fotoğrafı büyüt");
+    openPhoto.append(media);
+    openPhoto.addEventListener("click", async () => {
+      try {
+        const url = await getMediaUrl(message.attachment_path);
+        document.querySelector("#photo-viewer-error").hidden = true;
+        document.querySelector("#photo-viewer-image").src = url;
+        setPhotoZoom(1);
+        document.querySelector("#photo-viewer").showModal();
+      } catch (error) {
+        status.hidden = false;
+        status.textContent = `Fotoğraf açılamadı: ${displayError(error)}`;
+      }
+    });
+    content = openPhoto;
   } else {
     media.preload = "metadata";
     media.hidden = true;

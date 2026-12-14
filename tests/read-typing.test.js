@@ -21,6 +21,9 @@ function createApp() {
       addEventListener(type, callback) { this.listeners[type] = callback; },
       click() { if (this.listeners.click) return this.listeners.click({ currentTarget: this }); },
       setAttribute(name, value) { this.attributes[name] = value; },
+      removeAttribute(name) { delete this.attributes[name]; delete this[name]; },
+      showModal() { this.open = true; },
+      close() { this.open = false; if (this.listeners.close) this.listeners.close(); },
       append(...children) { this.children.push(...children); },
       prepend(child) { this.children.unshift(child); },
       insertBefore(child, reference) { this.children.splice(this.children.indexOf(reference), 0, child); },
@@ -397,6 +400,54 @@ test("push notifications do not reveal message content and open the application"
   await pending;
   assert.equal(closed, true);
   assert.equal(opened, "https://example.test/");
+});
+
+test("photo messages open in a viewer, zoom, and clear on close", async () => {
+  const app = createApp();
+  app.state.client = { storage: { from: () => ({
+    createSignedUrl: async () => ({ data: { signedUrl: "https://example.test/photo" }, error: null })
+  }) } };
+  const bubble = app.document.createElement("div");
+  bubble.isConnected = true;
+  app.addMediaToBubble(bubble, { message_kind: "image", attachment_path: "photo" });
+  await new Promise(setImmediate);
+  const button = bubble.children[0];
+  assert.equal(button.attributes["aria-label"], "Fotoğrafı büyüt");
+  await button.click();
+  const viewer = app.element("#photo-viewer");
+  const image = app.element("#photo-viewer-image");
+  assert.equal(viewer.open, true);
+  assert.equal(image.src, "https://example.test/photo");
+  assert.equal(app.element("#photo-viewer-error").hidden, true);
+  image.listeners.error();
+  assert.equal(app.element("#photo-viewer-error").hidden, false);
+  assert.equal(app.element("#photo-zoom-out").disabled, true);
+  app.element("#photo-zoom-in").click();
+  assert.equal(image.style.width, "150%");
+  app.element("#photo-zoom-out").click();
+  assert.equal(image.style.width, "");
+  app.element("#photo-close").click();
+  assert.equal(viewer.open, false);
+  assert.equal(image.src, undefined);
+});
+
+test("photo viewer reports an expired link refresh failure", async () => {
+  const app = createApp();
+  let fails = false;
+  app.state.client = { storage: { from: () => ({
+    createSignedUrl: async () => fails
+      ? { data: null, error: new Error("offline") }
+      : { data: { signedUrl: "https://example.test/photo" }, error: null }
+  }) } };
+  const bubble = app.document.createElement("div");
+  bubble.isConnected = true;
+  app.addMediaToBubble(bubble, { message_kind: "image", attachment_path: "photo" });
+  await new Promise(setImmediate);
+  app.state.mediaUrls.clear();
+  fails = true;
+  await bubble.children[0].click();
+  assert.match(bubble.children[1].textContent, /offline/);
+  assert.notEqual(app.element("#photo-viewer").open, true);
 });
 
 test("voice messages play and pause on tap, and starting another pauses the first", async () => {

@@ -251,6 +251,20 @@
       </section>
     </main>
     <div id="toast" class="toast" role="status" hidden></div>
+    <dialog id="photo-viewer" class="photo-viewer" aria-label="Fotoğraf görüntüleyici">
+      <div class="photo-viewer-toolbar">
+        <span>Fotoğraf</span>
+        <div>
+          <button id="photo-zoom-out" type="button" aria-label="Fotoğrafı küçült">−</button>
+          <button id="photo-zoom-in" type="button" aria-label="Fotoğrafı büyüt">+</button>
+          <button id="photo-close" type="button" aria-label="Fotoğrafı kapat">×</button>
+        </div>
+      </div>
+      <p id="photo-viewer-error" class="photo-viewer-error" role="alert" hidden>Fotoğraf yüklenemedi. Kapatıp tekrar deneyin.</p>
+      <div class="photo-viewer-content">
+        <img id="photo-viewer-image" alt="Büyütülmüş sohbet fotoğrafı">
+      </div>
+    </dialog>
     <script src="./config.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
     <script src="./app.js"></script>
