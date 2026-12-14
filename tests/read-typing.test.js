@@ -516,6 +516,8 @@ test("push notifications do not reveal message content and open the application"
   await pending;
   assert.equal(notifications[0].title, "Yanyana");
   assert.equal(notifications[0].options.body, "Yeni mesajın var");
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "manifest.json"), "utf8"));
+  assert.ok(manifest.icons.some((icon) => new URL(icon.src, self.registration.scope).href === notifications[0].options.icon));
   let closed = false;
   listeners.notificationclick({ notification: { close() { closed = true; } }, waitUntil(promise) { pending = promise; } });
   await pending;

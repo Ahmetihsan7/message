@@ -1,4 +1,4 @@
-const CACHE_NAME = "yanyana-shell-v18";
+const CACHE_NAME = "yanyana-shell-v19";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -8,7 +8,9 @@ const APP_SHELL = [
   "./manifest.json",
   "./icon.svg",
   "./icon-192.png",
-  "./icon-512.png"
+  "./icon-512.png",
+  "./icon-v2-192.png",
+  "./icon-v2-512.png"
 ];
 
 self.addEventListener("install", (event) => {
@@ -50,7 +52,7 @@ self.addEventListener("push", (event) => {
     if (visible) return;
     await self.registration.showNotification("Yanyana", {
       body: "Yeni mesajın var",
-      icon: new URL("./icon-192.png", self.registration.scope).href,
+      icon: new URL("./icon-v2-192.png", self.registration.scope).href,
       badge: new URL("./icon-192.png", self.registration.scope).href
     });
   })());
