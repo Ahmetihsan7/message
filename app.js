@@ -38,6 +38,7 @@ const state = {
   typingActiveRoom: null,
   typingRequests: Promise.resolve(),
   pendingAttachment: null,
+  photoEditor: null,
   mediaUrls: new Map(),
   playingAudio: null,
   replyTarget: null,
@@ -749,19 +750,21 @@ function clearAttachment() {
   state.pendingAttachment = null;
   document.querySelector("#attachment-content").replaceChildren();
   document.querySelector("#attachment-preview").hidden = true;
+  document.querySelector("#edit-photo").hidden = true;
   document.querySelector("#photo-input").value = "";
   document.querySelector("#camera-input").value = "";
 }
 
-function setAttachment(blob, kind) {
+function setAttachment(blob, kind, replace = false) {
   const mime = blob.type.split(";")[0].toLowerCase();
   const allowed = kind === "image" ? IMAGE_TYPES : AUDIO_TYPES;
   if (!allowed.has(mime)) throw new Error("Bu dosya türü desteklenmiyor.");
   if (!blob.size || blob.size > MAX_MEDIA_BYTES) {
     throw new Error("Dosya boş olamaz veya 10 MB boyutunu geçemez.");
   }
-  if (state.pendingAttachment) throw new Error("Yeni dosya eklemeden önce mevcut eki kaldırın.");
+  if (state.pendingAttachment && !replace) throw new Error("Yeni dosya eklemeden önce mevcut eki kaldırın.");
   const previewUrl = URL.createObjectURL(blob);
+  if (state.pendingAttachment?.previewUrl) URL.revokeObjectURL(state.pendingAttachment.previewUrl);
   state.pendingAttachment = { blob, kind, mime, previewUrl };
   const preview = document.createElement(kind === "image" ? "img" : "audio");
   preview.src = previewUrl;
@@ -772,7 +775,207 @@ function setAttachment(blob, kind) {
   }
   document.querySelector("#attachment-content").replaceChildren(preview);
   document.querySelector("#attachment-preview").hidden = false;
+  document.querySelector("#edit-photo").hidden = kind !== "image";
 }
+
+function drawPhotoOperation(context, operation) {
+  if (operation.emoji) {
+    context.font = `${operation.size}px "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(operation.emoji, operation.x, operation.y);
+    return;
+  }
+  context.strokeStyle = operation.color;
+  context.lineWidth = operation.width;
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.beginPath();
+  context.moveTo(operation.points[0].x, operation.points[0].y);
+  if (operation.points.length === 1) {
+    context.lineTo(operation.points[0].x + 0.01, operation.points[0].y);
+  } else {
+    operation.points.slice(1).forEach((point) => context.lineTo(point.x, point.y));
+  }
+  context.stroke();
+}
+
+function redrawPhotoEditor(editor) {
+  const canvas = document.querySelector("#photo-editor-canvas");
+  const context = canvas.getContext("2d");
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(editor.image, 0, 0, canvas.width, canvas.height);
+  editor.operations.forEach((operation) => drawPhotoOperation(context, operation));
+  document.querySelector("#photo-editor-undo").disabled = !editor.operations.length;
+}
+
+function photoEditorPoint(event, canvas) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.min(canvas.width, (event.clientX - rect.left) * canvas.width / rect.width)),
+    y: Math.max(0, Math.min(canvas.height, (event.clientY - rect.top) * canvas.height / rect.height))
+  };
+}
+
+async function openPhotoEditor() {
+  const attachment = state.pendingAttachment;
+  if (!state.currentRoom || state.isSending || attachment?.kind !== "image") return;
+  const editor = {
+    attachment, roomId: state.currentRoom.id, image: new Image(),
+    operations: [], color: "#ff4265", emoji: null, pointerId: null, ready: false, saving: false
+  };
+  state.photoEditor = editor;
+  const dialog = document.querySelector("#photo-editor");
+  const canvas = document.querySelector("#photo-editor-canvas");
+  document.querySelector("#photo-editor-save").disabled = true;
+  document.querySelector("#photo-editor-undo").disabled = true;
+  document.querySelector("#photo-editor-custom-emoji").value = "";
+  document.querySelector("#photo-editor-hint").textContent = attachment.mime === "image/gif"
+    ? "GIF düzenlenirse yalnızca ilk kare gönderilir. Bir renk seçip çiz."
+    : "Bir renk seçip fotoğrafın üzerine çiz.";
+  document.querySelectorAll(".photo-colors button").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.color === editor.color));
+  });
+  clearNotice("photo-editor-error");
+  dialog.showModal();
+  try {
+    await new Promise((resolve, reject) => {
+      editor.image.onload = resolve;
+      editor.image.onerror = () => reject(new Error("Fotoğraf açılamadı."));
+      editor.image.src = attachment.previewUrl;
+    });
+    if (state.photoEditor !== editor || !dialog.open || state.pendingAttachment !== attachment) return;
+    const scale = Math.min(1, 2048 / Math.max(editor.image.naturalWidth, editor.image.naturalHeight));
+    canvas.width = Math.max(1, Math.round(editor.image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(editor.image.naturalHeight * scale));
+    if (!canvas.getContext("2d")) throw new Error("Fotoğraf düzenleme bu tarayıcıda desteklenmiyor.");
+    redrawPhotoEditor(editor);
+    editor.ready = true;
+    document.querySelector("#photo-editor-save").disabled = false;
+  } catch (error) {
+    if (state.photoEditor === editor && dialog.open) {
+      showNotice("photo-editor-error", `Fotoğraf düzenlenemedi: ${displayError(error)}`);
+    }
+  }
+}
+
+function selectPhotoEmoji(emoji) {
+  const editor = state.photoEditor;
+  if (!editor || editor.saving) return;
+  if (!isSingleEmoji(emoji)) {
+    showNotice("photo-editor-error", "Lütfen klavyeden tek bir emoji seçin.");
+    return;
+  }
+  clearNotice("photo-editor-error");
+  editor.emoji = emoji;
+  const input = document.querySelector("#photo-editor-custom-emoji");
+  if (document.activeElement === input) input.blur();
+  document.querySelectorAll(".photo-colors button").forEach((button) => button.setAttribute("aria-pressed", "false"));
+  document.querySelector("#photo-editor-hint").textContent = `${emoji} eklemek için fotoğrafa dokun. Çizmek için bir renk seç.`;
+}
+
+document.querySelector("#edit-photo").addEventListener("click", openPhotoEditor);
+document.querySelector("#photo-editor-cancel").addEventListener("click", () => {
+  if (!state.photoEditor?.saving) document.querySelector("#photo-editor").close();
+});
+document.querySelector("#photo-editor").addEventListener("cancel", (event) => {
+  if (state.photoEditor?.saving) event.preventDefault();
+});
+document.querySelector("#photo-editor").addEventListener("close", () => {
+  state.photoEditor = null;
+  const canvas = document.querySelector("#photo-editor-canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+});
+document.querySelectorAll(".photo-colors button").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (!state.photoEditor || state.photoEditor.saving) return;
+    state.photoEditor.color = button.dataset.color;
+    state.photoEditor.emoji = null;
+    document.querySelectorAll(".photo-colors button").forEach((item) => {
+      item.setAttribute("aria-pressed", String(item === button));
+    });
+    document.querySelector("#photo-editor-hint").textContent = "Fotoğrafın üzerine çiz.";
+    clearNotice("photo-editor-error");
+  });
+});
+document.querySelectorAll(".photo-emojis button").forEach((button) => {
+  button.addEventListener("click", () => selectPhotoEmoji(button.dataset.emoji));
+});
+document.querySelector("#photo-editor-use-emoji").addEventListener("click", () => {
+  selectPhotoEmoji(document.querySelector("#photo-editor-custom-emoji").value.trim());
+});
+document.querySelector("#photo-editor-undo").addEventListener("click", () => {
+  const editor = state.photoEditor;
+  if (!editor?.ready || editor.saving || editor.pointerId !== null) return;
+  editor.operations.pop();
+  redrawPhotoEditor(editor);
+});
+document.querySelector("#photo-editor-canvas").addEventListener("pointerdown", (event) => {
+  const editor = state.photoEditor;
+  if (!editor?.ready || editor.saving || editor.pointerId !== null || event.button !== 0) return;
+  event.preventDefault();
+  const canvas = event.currentTarget;
+  const point = photoEditorPoint(event, canvas);
+  const size = Math.min(canvas.width, canvas.height);
+  if (editor.emoji) {
+    editor.operations.push({ ...point, emoji: editor.emoji, size: Math.max(20, size * 0.15) });
+    drawPhotoOperation(canvas.getContext("2d"), editor.operations[editor.operations.length - 1]);
+  } else {
+    const operation = { color: editor.color, width: Math.max(2, size * 0.012), points: [point] };
+    editor.operations.push(operation);
+    editor.pointerId = event.pointerId;
+    canvas.setPointerCapture(event.pointerId);
+    drawPhotoOperation(canvas.getContext("2d"), operation);
+  }
+  document.querySelector("#photo-editor-undo").disabled = false;
+});
+document.querySelector("#photo-editor-canvas").addEventListener("pointermove", (event) => {
+  const editor = state.photoEditor;
+  if (!editor || editor.pointerId !== event.pointerId) return;
+  event.preventDefault();
+  const canvas = event.currentTarget;
+  const operation = editor.operations[editor.operations.length - 1];
+  const point = photoEditorPoint(event, canvas);
+  const previous = operation.points[operation.points.length - 1];
+  operation.points.push(point);
+  drawPhotoOperation(canvas.getContext("2d"), { ...operation, points: [previous, point] });
+});
+function finishPhotoStroke(event) {
+  const editor = state.photoEditor;
+  if (editor && editor.pointerId === event.pointerId) editor.pointerId = null;
+}
+document.querySelector("#photo-editor-canvas").addEventListener("pointerup", finishPhotoStroke);
+document.querySelector("#photo-editor-canvas").addEventListener("pointercancel", finishPhotoStroke);
+document.querySelector("#photo-editor-canvas").addEventListener("lostpointercapture", finishPhotoStroke);
+document.querySelector("#photo-editor-save").addEventListener("click", async () => {
+  const editor = state.photoEditor;
+  if (!editor?.ready || editor.saving || editor.pointerId !== null) return;
+  if (!editor.operations.length) {
+    document.querySelector("#photo-editor").close();
+    return;
+  }
+  editor.saving = true;
+  document.querySelector("#photo-editor-save").disabled = true;
+  document.querySelector("#photo-editor-cancel").disabled = true;
+  clearNotice("photo-editor-error");
+  try {
+    const canvas = document.querySelector("#photo-editor-canvas");
+    const mime = editor.attachment.mime === "image/jpeg" ? "image/jpeg" : "image/png";
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, mime, 0.9));
+    if (!blob) throw new Error("Fotoğraf kaydedilemedi.");
+    if (state.photoEditor !== editor || state.pendingAttachment !== editor.attachment
+        || state.currentRoom?.id !== editor.roomId) throw new Error("Sohbet veya fotoğraf değişti.");
+    setAttachment(blob, "image", true);
+    document.querySelector("#photo-editor").close();
+  } catch (error) {
+    showNotice("photo-editor-error", `Fotoğraf kaydedilemedi: ${displayError(error)}`);
+  } finally {
+    editor.saving = false;
+    document.querySelector("#photo-editor-save").disabled = false;
+    document.querySelector("#photo-editor-cancel").disabled = false;
+  }
+});
 
 function cancelRecording() {
   state.recordingGeneration += 1;
@@ -790,7 +993,7 @@ function cancelRecording() {
 }
 
 function prepareRoomChange() {
-  if (state.isSending || state.editSaving) {
+  if (state.isSending || state.editSaving || state.photoEditor?.saving) {
     showNotice("chat-error", "İşlem devam ediyor; lütfen bitmesini bekleyin.");
     return false;
   }
@@ -800,6 +1003,7 @@ function prepareRoomChange() {
   }
   if (state.playingAudio) state.playingAudio.pause();
   if (document.querySelector("#edit-message-dialog").open) document.querySelector("#edit-message-dialog").close();
+  if (document.querySelector("#photo-editor").open) document.querySelector("#photo-editor").close();
   clearReplyTarget();
   closeReactionPicker();
   cancelRecording();
@@ -1999,6 +2203,7 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
   document.querySelector("#camera-button").disabled = true;
   document.querySelector("#record-button").disabled = true;
   document.querySelector("#remove-attachment").disabled = true;
+  document.querySelector("#edit-photo").disabled = true;
   clearNotice("chat-error");
   stopTyping();
   input.value = "";
@@ -2020,6 +2225,7 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
     document.querySelector("#camera-button").disabled = false;
     document.querySelector("#record-button").disabled = false;
     document.querySelector("#remove-attachment").disabled = false;
+    document.querySelector("#edit-photo").disabled = false;
   }
 });
 

@@ -45,6 +45,7 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 - **Yazım düzeltme:** Mesaj alanı Türkçe otomatik düzeltme ve yazım denetimini destekleyen klavyeleri kullanır. Düzeltmenin çalışması için telefon klavyesinde Türkçe ve otomatik düzeltme açık olmalıdır; davranış klavyeye ve tarayıcıya göre değişebilir.
 - **Görünüm:** Sohbet listesindeki **Görünüm ayarları** bölümünden arka plan rengini ve yazı boyutunu değiştirin. Ayarlar yalnızca bu cihazda saklanır.
 - **Fotoğraf ve ses:** Sohbetin altındaki galeri düğmesiyle resim seçin veya kamera düğmesiyle fotoğraf çekin. Gönderilen fotoğrafa dokunarak açın, + ve − ile yakınlaştırın veya uzaklaştırın. Telefonun kamera uygulaması destekliyorsa ön ve arka kamera arasında geçiş yapabilirsiniz. Mikrofona dokunarak kayıt başlatıp aynı düğmeyle bitirin. Önizlemeyi kontrol ettikten sonra gönderin; dinlemek veya duraklatmak için sesli mesaja dokunun. Dosya başına sınır 10 MB, ses kaydı başına sınır 2 dakikadır. Kamera ve mikrofon için cihaz izni gerekebilir.
+- **Fotoğraf düzenleme:** Bir fotoğraf seçtikten sonra önizlemedeki **Düzenle** düğmesiyle renkli kalemle çizim yapabilir, hazır veya klavyeden seçtiğiniz emojileri fotoğrafa dokunarak ekleyebilir ve son işlemi geri alabilirsiniz. **Hazır** değişiklikleri gönderilecek fotoğrafa uygular; **Vazgeç** önceki fotoğrafı korur. Düzenlenen fotoğraflar en fazla 2048 piksele küçültülür; GIF düzenlenirse yalnızca ilk karesi gönderilir.
 
 ## Mevcut uygulamayı güncelleme
 

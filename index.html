@@ -223,6 +223,7 @@
               </div>
               <div id="attachment-preview" class="attachment-preview" hidden>
                 <div id="attachment-content"></div>
+                <button id="edit-photo" class="attachment-edit" type="button" hidden>✎ Düzenle</button>
                 <button id="remove-attachment" class="attachment-remove" type="button" aria-label="Eki kaldır">×</button>
               </div>
               <div id="recording-status" class="recording-status" role="status" hidden>
@@ -267,6 +268,46 @@
           <button id="edit-message-save" class="button button-primary" type="submit">Kaydet</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="photo-editor" class="photo-editor" aria-labelledby="photo-editor-title">
+      <header class="photo-editor-header">
+        <button id="photo-editor-cancel" type="button">Vazgeç</button>
+        <h2 id="photo-editor-title">Fotoğrafı düzenle</h2>
+        <button id="photo-editor-save" type="button" disabled>Hazır</button>
+      </header>
+      <div class="photo-editor-stage">
+        <canvas id="photo-editor-canvas" aria-label="Düzenlenecek fotoğraf"></canvas>
+      </div>
+      <div class="photo-editor-controls">
+        <p id="photo-editor-hint" role="status">Bir renk seçip fotoğrafın üzerine çiz.</p>
+        <p id="photo-editor-error" class="photo-editor-error" role="alert" hidden></p>
+        <div class="photo-editor-row">
+          <span>Kalem</span>
+          <div class="photo-colors" aria-label="Kalem renkleri">
+            <button type="button" data-color="#ffffff" aria-label="Beyaz kalem" aria-pressed="false" style="--color:#ffffff"></button>
+            <button type="button" data-color="#25202f" aria-label="Siyah kalem" aria-pressed="false" style="--color:#25202f"></button>
+            <button type="button" data-color="#ff4265" aria-label="Kırmızı kalem" aria-pressed="true" style="--color:#ff4265"></button>
+            <button type="button" data-color="#ffcb42" aria-label="Sarı kalem" aria-pressed="false" style="--color:#ffcb42"></button>
+            <button type="button" data-color="#36c788" aria-label="Yeşil kalem" aria-pressed="false" style="--color:#36c788"></button>
+            <button type="button" data-color="#4c91ff" aria-label="Mavi kalem" aria-pressed="false" style="--color:#4c91ff"></button>
+            <button type="button" data-color="#b775ff" aria-label="Mor kalem" aria-pressed="false" style="--color:#b775ff"></button>
+          </div>
+          <button id="photo-editor-undo" type="button" disabled>Geri al</button>
+        </div>
+        <div class="photo-editor-row photo-emoji-row">
+          <span>Emoji</span>
+          <div class="photo-emojis" aria-label="Fotoğraf emojileri">
+            <button type="button" data-emoji="❤️" aria-label="Kalp ekle">❤️</button>
+            <button type="button" data-emoji="😂" aria-label="Gülme ekle">😂</button>
+            <button type="button" data-emoji="😍" aria-label="Hayranlık ekle">😍</button>
+            <button type="button" data-emoji="👍" aria-label="Beğeni ekle">👍</button>
+            <button type="button" data-emoji="🎉" aria-label="Kutlama ekle">🎉</button>
+          </div>
+          <label class="sr-only" for="photo-editor-custom-emoji">Başka bir emoji</label>
+          <input id="photo-editor-custom-emoji" placeholder="Başka emoji" maxlength="128">
+          <button id="photo-editor-use-emoji" type="button">Seç</button>
+        </div>
+      </div>
     </dialog>
     <dialog id="photo-viewer" class="photo-viewer" aria-label="Fotoğraf görüntüleyici">
       <div class="photo-viewer-toolbar">

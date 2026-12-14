@@ -59,8 +59,12 @@ function createApp() {
   class TestUrl extends URL {}
   TestUrl.createObjectURL = () => "blob:test";
   TestUrl.revokeObjectURL = () => {};
+  class TestImage {
+    constructor() { this.naturalWidth = 1000; this.naturalHeight = 500; }
+    set src(value) { Promise.resolve().then(() => this.onload()); }
+  }
   const context = vm.createContext({
-    window, document, navigator: {}, console, URL: TestUrl, Blob, Intl, atob, setTimeout, clearTimeout,
+    window, document, navigator: {}, console, URL: TestUrl, Blob, Image: TestImage, Intl, atob, setTimeout, clearTimeout,
     crypto: { randomUUID: () => "test-file" }
   });
   const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8")
@@ -70,7 +74,8 @@ function createApp() {
     flushReadReceipts, noteTyping, stopTyping, applyAppearance,
     setAttachment, clearAttachment, sendMessage, startRecording, addMediaToBubble,
     addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply,
-    enableNotifications, disableNotifications, startMessageEdit, applyMessageUpdate, buildMessageElement
+    enableNotifications, disableNotifications, startMessageEdit, applyMessageUpdate, buildMessageElement,
+    selectPhotoEmoji
   };`, context);
   return { ...context.testApi, document, element, context };
 }
@@ -643,6 +648,72 @@ test("photo pickers prevent replacement and discard a photo when the conversatio
   app.element("#camera-input").listeners.change({ currentTarget: app.element("#camera-input") });
   assert.equal(app.state.pendingAttachment, null);
   assert.match(app.element("#chat-error").textContent, /Sohbet değiştiği/);
+});
+
+function setupPhotoCanvas(app) {
+  const canvas = app.element("#photo-editor-canvas");
+  const calls = [];
+  const context = {
+    clearRect() {}, drawImage() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+    fillText(emoji, x, y) { calls.push({ emoji, x, y }); }
+  };
+  canvas.getContext = () => context;
+  canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: 500, height: 250 });
+  canvas.setPointerCapture = () => {};
+  canvas.toBlob = (callback, mime) => callback(new Blob(["edited"], { type: mime }));
+  return { canvas, calls };
+}
+
+test("photo editor draws, places emoji, undoes and saves the edited attachment", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  const { canvas, calls } = setupPhotoCanvas(app);
+  const original = new Blob(["original"], { type: "image/png" });
+  app.setAttachment(original, "image");
+  await app.element("#edit-photo").click();
+  assert.equal(app.element("#photo-editor").open, true);
+  const event = { currentTarget: canvas, button: 0, pointerId: 1, clientX: 260, clientY: 145, preventDefault() {} };
+  canvas.listeners.pointerdown(event);
+  canvas.listeners.pointermove({ ...event, clientX: 300 });
+  canvas.listeners.pointerup(event);
+  assert.equal(app.state.photoEditor.operations[0].points.length, 2);
+  app.selectPhotoEmoji("❤️");
+  canvas.listeners.pointerdown(event);
+  assert.equal(calls[0].emoji, "❤️");
+  assert.equal(calls[0].x, 500);
+  assert.equal(calls[0].y, 250);
+  app.element("#photo-editor-undo").click();
+  assert.equal(app.state.photoEditor.operations.length, 1);
+  canvas.listeners.pointerdown(event);
+  await app.element("#photo-editor-save").click();
+  assert.notEqual(app.state.pendingAttachment.blob, original);
+  assert.equal(app.state.pendingAttachment.mime, "image/png");
+  assert.equal(app.state.pendingAttachment.blob.size, 6);
+  assert.equal(app.element("#photo-editor").open, false);
+});
+
+test("photo editor keeps the original on cancellation and export failure", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  const { canvas } = setupPhotoCanvas(app);
+  const original = new Blob(["original"], { type: "image/jpeg" });
+  app.setAttachment(original, "image");
+  await app.element("#edit-photo").click();
+  app.selectPhotoEmoji("not emoji");
+  assert.match(app.element("#photo-editor-error").textContent, /tek bir emoji/);
+  app.selectPhotoEmoji("🎉");
+  canvas.listeners.pointerdown({ currentTarget: canvas, button: 0, pointerId: 1, clientX: 100, clientY: 100, preventDefault() {} });
+  canvas.toBlob = (callback) => callback(null);
+  await app.element("#photo-editor-save").click();
+  assert.equal(app.state.pendingAttachment.blob, original);
+  assert.match(app.element("#photo-editor-error").textContent, /kaydedilemedi/);
+  assert.equal(app.element("#photo-editor").open, true);
+  canvas.toBlob = (callback) => callback(new Blob([Buffer.alloc(10 * 1024 * 1024 + 1)], { type: "image/png" }));
+  await app.element("#photo-editor-save").click();
+  assert.equal(app.state.pendingAttachment.blob, original);
+  assert.match(app.element("#photo-editor-error").textContent, /10 MB/);
+  app.element("#photo-editor-cancel").click();
+  assert.equal(app.state.pendingAttachment.blob, original);
 });
 
 test("media upload creates a message scoped to the sender and room", async () => {

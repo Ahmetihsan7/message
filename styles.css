@@ -330,7 +330,28 @@ input::placeholder, textarea::placeholder { color: #a9adbb; }
 .attachment-preview #attachment-content { flex: 1; min-width: 0; }
 .attachment-preview img { display: block; max-width: 120px; max-height: 100px; border-radius: 8px; }
 .attachment-preview audio { width: min(100%, 260px); height: 40px; }
+.attachment-edit { align-self: center; padding: 8px 11px; border: 0; border-radius: 9px; color: #5943b2; background: #eeeaf9; font-weight: 700; white-space: nowrap; }
 .attachment-remove { border: 0; border-radius: 8px; color: #6a6280; background: #eeeaf9; font-size: 20px; }
+.photo-editor { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; color: white; background: #171522; }
+.photo-editor::backdrop { background: #171522; }
+.photo-editor[open] { display: flex; flex-direction: column; }
+.photo-editor-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: max(12px, env(safe-area-inset-top)) 14px 12px; }
+.photo-editor-header h2 { margin: 0; font-size: 16px; }
+.photo-editor-header button, .photo-editor-controls button { border: 0; color: white; background: #393248; border-radius: 10px; padding: 9px; font-weight: 700; }
+.photo-editor-header #photo-editor-save { background: #7756e8; }
+.photo-editor button:disabled { opacity: .4; }
+.photo-editor-stage { display: flex; flex: 1; min-height: 0; padding: 4px; overflow: hidden; }
+.photo-editor-stage canvas { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; margin: auto; object-fit: contain; touch-action: none; }
+.photo-editor-controls { padding: 8px 12px max(12px, env(safe-area-inset-bottom)); background: #252132; }
+.photo-editor-controls p { margin: 0 0 8px; color: #ddd6ee; font-size: 13px; }
+.photo-editor-controls .photo-editor-error { color: #ffb5bb; }
+.photo-editor-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.photo-editor-row > span { min-width: 42px; font-size: 13px; font-weight: 700; }
+.photo-colors, .photo-emojis { display: flex; align-items: center; gap: 5px; }
+.photo-colors button { width: 27px; height: 27px; padding: 0; border: 2px solid #eee; border-radius: 50%; background: var(--color); }
+.photo-colors button[aria-pressed="true"] { outline: 2px solid #bcaaff; outline-offset: 2px; }
+.photo-emojis button { padding: 3px; background: transparent; font-size: 23px; }
+.photo-emoji-row input { flex: 1 1 100px; min-width: 0; width: 100px; padding: 8px; border: 1px solid #746a88; border-radius: 9px; color: white; background: #171522; font-size: 16px; }
 .recording-status { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; color: #a43851; font-size: max(12px, calc(11px * var(--text-scale, 1.2))); }
 .recording-status button { border: 0; color: #a43851; background: transparent; text-decoration: underline; }
 .privacy-note { display: flex; align-items: center; justify-content: center; gap: 5px; margin: 0; padding: 10px 0; color: #85869a; font-size: max(12px, calc(9px * var(--text-scale, 1.2))); text-align: center; }
