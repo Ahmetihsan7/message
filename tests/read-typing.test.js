@@ -118,13 +118,13 @@ test("first installation starts without asking for an update", async () => {
   assert.equal(app.views.setup.hidden, false);
 });
 
-test("startup keeps the animation visible for four seconds unless motion is reduced", async () => {
+test("startup keeps the animation visible for six seconds unless motion is reduced", async () => {
   const registration = { active: {}, waiting: null, async update() {} };
   const app = createApp(mockServiceWorker(registration));
   let finishAnimation;
   app.context.window.matchMedia = () => ({ matches: false });
   app.context.window.setTimeout = (callback, delay) => {
-    assert.equal(delay, 4000);
+    assert.equal(delay, 6000);
     finishAnimation = callback;
   };
   const boot = app.bootApp();
@@ -217,8 +217,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v22"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v23"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -235,13 +235,15 @@ test("service worker waits for approval and serves the installed shell from its 
   await pending;
   assert.equal(skips, 0);
   assert.ok(added.some((request) => request.url === "./app.js" && request.cache === "reload"));
-  assert.ok(added.some((request) => request.url === "./startup-scene.png"));
+  for (const asset of ["./blond-run.png", "./blond-call.png", "./black-haired-run.png"]) {
+    assert.ok(added.some((request) => request.url === asset));
+  }
   listeners.message({ data: { type: "ACTIVATE_UPDATE" }, waitUntil(promise) { pending = promise; } });
   await pending;
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -250,14 +252,22 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal((await pending).status, 503);
 });
 
-test("splash animation and updated app icons use the new artwork", () => {
+test("splash animation uses separate character sprites and updated app icons", () => {
   const root = path.join(__dirname, "..");
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
-  assert.match(html, /src="\.\/startup-scene\.png"/);
-  assert.match(styles, /@keyframes loading-run-left/);
-  assert.match(styles, /@keyframes loading-run-right/);
+  assert.match(html, /src="\.\/blond-run\.png"/);
+  assert.match(html, /src="\.\/blond-call\.png"/);
+  assert.match(html, /src="\.\/black-haired-run\.png"/);
+  assert.match(styles, /@keyframes blond-runs-in/);
+  assert.match(styles, /@keyframes blond-calls/);
+  assert.match(styles, /@keyframes friend-runs-in/);
   assert.match(styles, /prefers-reduced-motion: reduce/);
+  for (const file of ["blond-run.png", "blond-call.png", "black-haired-run.png"]) {
+    const png = fs.readFileSync(path.join(root, file));
+    assert.equal(png.readUInt32BE(16), 512);
+    assert.equal(png.readUInt32BE(20), 768);
+  }
   for (const [file, size] of [["icon-v3-192.png", 192], ["icon-v3-512.png", 512]]) {
     const png = fs.readFileSync(path.join(root, file));
     assert.equal(png.readUInt32BE(16), size);
