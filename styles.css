@@ -39,6 +39,8 @@ button { cursor: pointer; }
 }
 
 .view { width: 100%; }
+#home-view, #home-view * { -webkit-user-select: none; user-select: none; }
+#home-view input, #home-view textarea, #home-view [contenteditable="true"] { -webkit-user-select: text; user-select: text; }
 .loading-view { display: flex; min-height: calc(100dvh - 44px); flex-direction: column; align-items: center; justify-content: center; gap: 12px; overflow-x: clip; color: var(--muted); font-size: 14px; }
 .loading-view > .notice { max-width: 360px; margin: 0 16px; }
 .loading-scene { position: relative; width: min(100%, 520px); height: min(64dvh, 520px); flex: none; margin-bottom: 8px; }

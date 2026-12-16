@@ -225,8 +225,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v31"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v32"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -254,7 +254,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -446,6 +446,15 @@ test("avatar constraint errors point to the migration that resolves them", () =>
   const app = createApp();
   const message = 'new row for relation "profiles" violates check constraint "profiles_avatar_preset_check"';
   assert.match(app.displayError({ message }), /avatar-fotograflari-kisit-guncelleme\.sql/);
+});
+
+test("profile storage notices are removed and home text cannot trigger text selection", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const styles = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
+  assert.doesNotMatch(html, /JPG, PNG veya WebP · en fazla 5 MB/);
+  assert.doesNotMatch(html, /Profil fotoğrafın herkese açık olur; özel fotoğraf yükleme/);
+  assert.match(styles, /#home-view,\s*#home-view \*\s*\{[^}]*user-select:\s*none;/);
+  assert.match(styles, /#home-view input,\s*#home-view textarea,\s*#home-view \[contenteditable="true"\]\s*\{[^}]*user-select:\s*text;/);
 });
 
 test("Yanyana emoji combinations insert at the selected message-cursor position", () => {
