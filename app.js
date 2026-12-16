@@ -2680,7 +2680,7 @@ async function bootApp() {
   clearNotice("startup-error");
   if (!startupAnimation) {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    startupAnimation = new Promise((resolve) => window.setTimeout(resolve, reducedMotion ? 0 : 6000));
+    startupAnimation = new Promise((resolve) => window.setTimeout(resolve, reducedMotion ? 0 : 2000));
   }
   try {
     const [, registration] = await Promise.all([startupAnimation, findUpdate()]);

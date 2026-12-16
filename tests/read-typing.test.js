@@ -125,13 +125,13 @@ test("first installation starts without asking for an update", async () => {
   assert.equal(app.views.setup.hidden, false);
 });
 
-test("startup keeps the animation visible for six seconds unless motion is reduced", async () => {
+test("startup keeps the animation visible for two seconds unless motion is reduced", async () => {
   const registration = { active: {}, waiting: null, async update() {} };
   const app = createApp(mockServiceWorker(registration));
   let finishAnimation;
   app.context.window.matchMedia = () => ({ matches: false });
   app.context.window.setTimeout = (callback, delay) => {
-    assert.equal(delay, 6000);
+    assert.equal(delay, 2000);
     finishAnimation = callback;
   };
   const boot = app.bootApp();
@@ -224,8 +224,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v27"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v28"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -250,7 +250,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -273,6 +273,17 @@ test("splash animation uses separate character sprites and updated app icons", (
   assert.match(styles, /@keyframes friend-runs-in/);
   assert.match(styles, /@keyframes friend-stays/);
   assert.match(styles, /prefers-reduced-motion: reduce/);
+  const animationEndTimes = [
+    "loading-blond-run",
+    "loading-blond-call",
+    "loading-black-run",
+    "loading-black-stand"
+  ].map((className) => {
+    const declaration = styles.match(new RegExp(`\\.${className} \\{ animation: ([^;]+); \\}`));
+    assert.ok(declaration, `missing animation timing for ${className}`);
+    return [...declaration[1].matchAll(/([\d.]+)s/g)].reduce((endTime, match) => endTime + Number(match[1]), 0);
+  });
+  assert.equal(Math.max(...animationEndTimes), 2);
   for (const file of ["blond-run.png", "blond-call.png", "black-haired-run.png", "black-haired-stand.png"]) {
     const png = fs.readFileSync(path.join(root, file));
     assert.equal(png.readUInt32BE(16), 512);
