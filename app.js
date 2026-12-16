@@ -16,15 +16,71 @@ const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/3gpp"]);
 const AUDIO_TYPES = new Set(["audio/webm", "audio/ogg", "audio/mp4"]);
 const BACKGROUNDS = new Set(["#fdfdff", "#f3edff", "#e7f5ef", "#eaf3ff", "#fff1ed", "#fff7df"]);
 const AVATAR_PRESETS = Object.freeze({
-  initial: "",
-  smile: "😊",
-  cool: "😎",
-  flower: "🌸",
-  cat: "🐱",
-  panda: "🐼",
-  rocket: "🚀",
-  star: "🌟"
+  initial: null,
+  forest: "forest.jpg",
+  lake: "lake.jpg",
+  dog: "dog.jpg",
+  cat: "cat.jpg",
+  sports: "sports.jpg",
+  classic: "classic.jpg"
 });
+const LEGACY_AVATAR_PRESETS = Object.freeze({
+  smile: "forest",
+  cool: "sports",
+  flower: "lake",
+  panda: "dog",
+  rocket: "sports",
+  star: "lake"
+});
+const CHAT_EMOJI_CATEGORIES = Object.freeze([
+  {
+    id: "yanyana",
+    label: "Yanyana",
+    emojis: [
+      ["🫶✨", "Yan yanayız"], ["🤝💜", "Dostluk"], ["💬🌙", "Gece sohbeti"],
+      ["🥹🫂", "Sıcacık sarılma"], ["👀💭", "Aklımdasın"], ["💌☀️", "Güzel mesaj"],
+      ["🧸💜", "Sevgi dolu"], ["🌿🫶", "İçim açıldı"], ["🚀💫", "Birlikte ileri"],
+      ["🎧🌧️", "Aynı şarkı"], ["🏡🤍", "Yanındayım"], ["☕🗨️", "Bir kahve sohbeti"]
+    ]
+  },
+  {
+    id: "faces",
+    label: "Yüzler",
+    emojis: [
+      ["😀", "Gülümse"], ["😄", "Kahkaha"], ["😂", "Gülmekten ağla"], ["🥹", "Duygulandım"],
+      ["😍", "Bayıldım"], ["🥰", "Sevgi"], ["😎", "Havalı"], ["🤔", "Düşünüyorum"],
+      ["😴", "Uykum geldi"], ["🥳", "Kutluyorum"], ["😱", "Çok şaşırdım"], ["🤗", "Sarılıyorum"],
+      ["😅", "Biraz utandım"], ["🙃", "Ters köşe"], ["🤩", "Harika"], ["😌", "Oh be"]
+    ]
+  },
+  {
+    id: "hearts",
+    label: "Kalpler",
+    emojis: [
+      ["❤️", "Kırmızı kalp"], ["🧡", "Turuncu kalp"], ["💛", "Sarı kalp"], ["💚", "Yeşil kalp"],
+      ["🩵", "Açık mavi kalp"], ["💙", "Mavi kalp"], ["💜", "Mor kalp"], ["🩷", "Pembe kalp"],
+      ["🤍", "Beyaz kalp"], ["🖤", "Siyah kalp"], ["💖", "Parıltılı kalp"], ["💞", "Dönen kalpler"]
+    ]
+  },
+  {
+    id: "nature",
+    label: "Doğa",
+    emojis: [
+      ["🌿", "Yaprak"], ["🌻", "Ayçiçeği"], ["🌈", "Gökkuşağı"], ["🌊", "Dalga"],
+      ["🌙", "Ay"], ["☀️", "Güneş"], ["🌸", "Çiçek"], ["🍀", "Yonca"],
+      ["🐱", "Kedi"], ["🐶", "Köpek"], ["🦋", "Kelebek"], ["🐼", "Panda"]
+    ]
+  },
+  {
+    id: "fun",
+    label: "Eğlence",
+    emojis: [
+      ["🎉", "Kutlama"], ["🎂", "Doğum günü"], ["🎈", "Balon"], ["🎮", "Oyun"],
+      ["🎵", "Müzik"], ["🚀", "Roket"], ["✨", "Parıltı"], ["🔥", "Alev"],
+      ["🍕", "Pizza"], ["🍓", "Çilek"], ["⚽", "Futbol"], ["🏆", "Kupa"]
+    ]
+  }
+]);
 const FONT_FAMILIES = {
   default: 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
   rounded: 'ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif',
@@ -163,24 +219,39 @@ function usernameValue(value) {
 }
 
 function setAvatarContent(avatar, label, profile) {
-  const preset = Object.hasOwn(AVATAR_PRESETS, profile?.avatar_preset)
-    ? profile.avatar_preset
-    : "initial";
+  const savedPreset = profile?.avatar_preset;
+  const preset = Object.hasOwn(AVATAR_PRESETS, savedPreset)
+    ? savedPreset
+    : LEGACY_AVATAR_PRESETS[savedPreset] || "initial";
   avatar.dataset.avatarPreset = profile?.avatar_path ? "photo" : preset;
   avatar.replaceChildren();
+  const showPreset = () => {
+    avatar.dataset.avatarPreset = preset;
+    avatar.replaceChildren();
+    const imageName = AVATAR_PRESETS[preset];
+    if (imageName) {
+      const image = document.createElement("img");
+      image.alt = "";
+      image.src = `./avatars/${imageName}`;
+      image.addEventListener("error", () => {
+        avatar.dataset.avatarPreset = "initial";
+        avatar.replaceChildren();
+        avatar.textContent = (label || "Y").trim().charAt(0).toLocaleUpperCase("tr-TR");
+      }, { once: true });
+      avatar.append(image);
+      return;
+    }
+    avatar.textContent = (label || "Y").trim().charAt(0).toLocaleUpperCase("tr-TR");
+  };
   if (profile?.avatar_path) {
     const image = document.createElement("img");
     image.alt = "";
     image.src = state.client.storage.from(AVATAR_BUCKET).getPublicUrl(profile.avatar_path).data.publicUrl;
-    image.addEventListener("error", () => {
-      avatar.dataset.avatarPreset = preset;
-      avatar.replaceChildren();
-      avatar.textContent = AVATAR_PRESETS[preset] || (label || "Y").trim().charAt(0).toLocaleUpperCase("tr-TR");
-    }, { once: true });
+    image.addEventListener("error", showPreset, { once: true });
     avatar.append(image);
     return;
   }
-  avatar.textContent = AVATAR_PRESETS[preset] || (label || "Y").trim().charAt(0).toLocaleUpperCase("tr-TR");
+  showPreset();
 }
 
 function createAvatar(label, className, profile = null) {
@@ -470,7 +541,10 @@ function updateProfileHeader() {
 }
 
 function updateAvatarControls() {
-  const selectedPreset = state.profile?.avatar_path ? null : state.profile?.avatar_preset || "initial";
+  const savedPreset = state.profile?.avatar_preset || "initial";
+  const selectedPreset = state.profile?.avatar_path
+    ? null
+    : Object.hasOwn(AVATAR_PRESETS, savedPreset) ? savedPreset : LEGACY_AVATAR_PRESETS[savedPreset] || "initial";
   document.querySelectorAll("[data-avatar-preset]").forEach((button) => {
     button.disabled = state.avatarSaving;
     button.setAttribute("aria-pressed", String(button.dataset.avatarPreset === selectedPreset));
@@ -1786,7 +1860,56 @@ function closeReactionPicker() {
   document.querySelector("#custom-reaction").value = "";
 }
 
+let selectedChatEmojiCategory = "yanyana";
+
+function renderChatEmojiPicker(category = selectedChatEmojiCategory) {
+  const selected = CHAT_EMOJI_CATEGORIES.find((item) => item.id === category);
+  if (!selected) throw new Error("Emoji kategorisi bulunamadı.");
+  selectedChatEmojiCategory = selected.id;
+  document.querySelectorAll("[data-emoji-category]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.emojiCategory === selected.id));
+  });
+  const grid = document.querySelector("#chat-emoji-grid");
+  grid.replaceChildren();
+  selected.emojis.forEach(([emoji, label]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "chat-emoji-option";
+    button.textContent = emoji;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    button.addEventListener("click", () => insertChatEmoji(emoji));
+    grid.append(button);
+  });
+}
+
+function closeChatEmojiPicker() {
+  document.querySelector("#chat-emoji-picker").hidden = true;
+  document.querySelector("#chat-emoji-button").setAttribute("aria-expanded", "false");
+}
+
+function openChatEmojiPicker() {
+  if (!state.currentRoom || state.isSending) return;
+  closeReactionPicker();
+  renderChatEmojiPicker();
+  document.querySelector("#chat-emoji-picker").hidden = false;
+  document.querySelector("#chat-emoji-button").setAttribute("aria-expanded", "true");
+}
+
+function insertChatEmoji(emoji) {
+  const input = document.querySelector("#message-input");
+  const start = Number.isInteger(input.selectionStart) ? input.selectionStart : input.value.length;
+  const end = Number.isInteger(input.selectionEnd) ? input.selectionEnd : start;
+  input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
+  const caret = start + emoji.length;
+  if (typeof input.setSelectionRange === "function") input.setSelectionRange(caret, caret);
+  updateMessageDraft(input);
+  input.focus({ preventScroll: true });
+  closeChatEmojiPicker();
+}
+
 function openReactionPicker(messageId) {
+  closeChatEmojiPicker();
   state.reactionTargetId = messageId;
   document.querySelector("#custom-reaction").value = "";
   document.querySelector("#reaction-picker").hidden = false;
@@ -1952,6 +2075,7 @@ function appendNewMessage(message) {
 async function openRoom(room) {
   if (state.currentRoom?.id !== room.id && !prepareRoomChange()) return;
   clearNotice("chat-error");
+  closeChatEmojiPicker();
   stopTyping();
   window.clearTimeout(state.readTimer);
   if (state.messageObserver) state.messageObserver.disconnect();
@@ -1999,8 +2123,6 @@ async function openRoom(room) {
   document.querySelector("#chat-subtitle").textContent = room.chat_type === "group"
     ? `${members.length} kişi`
     : (others.length ? "Özel sohbet" : "Sohbet");
-  document.querySelector("#chat-avatar").textContent = title.trim().charAt(0).toLocaleUpperCase("tr-TR");
-
   const { data: messages, error: messagesError } = await state.client
     .from("messages")
     .select("id, sender_id, body, created_at, message_kind, attachment_path, attachment_mime, reply_to_id, edited_at")
@@ -2553,6 +2675,14 @@ document.querySelector("#video-input").addEventListener("change", handleAttachme
 
 document.querySelector("#cancel-reply").addEventListener("click", clearReplyTarget);
 document.querySelector("#close-reaction-picker").addEventListener("click", closeReactionPicker);
+document.querySelector("#chat-emoji-button").addEventListener("click", () => {
+  if (document.querySelector("#chat-emoji-picker").hidden) openChatEmojiPicker();
+  else closeChatEmojiPicker();
+});
+document.querySelector("#chat-emoji-close").addEventListener("click", closeChatEmojiPicker);
+document.querySelectorAll("[data-emoji-category]").forEach((button) => {
+  button.addEventListener("click", () => renderChatEmojiPicker(button.dataset.emojiCategory));
+});
 document.querySelectorAll(".reaction-options button").forEach((button) => {
   button.addEventListener("click", () => {
     if (state.reactionTargetId) setReaction(state.reactionTargetId, button.dataset.emoji);
@@ -2615,6 +2745,7 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
   document.querySelector("#camera-button").disabled = true;
   document.querySelector("#video-button").disabled = true;
   document.querySelector("#record-button").disabled = true;
+  document.querySelector("#chat-emoji-button").disabled = true;
   document.querySelector("#remove-attachment").disabled = true;
   document.querySelector("#edit-photo").disabled = true;
   clearNotice("chat-error");
@@ -2638,21 +2769,29 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
     document.querySelector("#camera-button").disabled = false;
     document.querySelector("#video-button").disabled = false;
     document.querySelector("#record-button").disabled = false;
+    document.querySelector("#chat-emoji-button").disabled = false;
     document.querySelector("#remove-attachment").disabled = false;
     document.querySelector("#edit-photo").disabled = false;
     scheduleDeferredUpdate();
   }
 });
 
-document.querySelector("#message-input").addEventListener("input", (event) => {
-  const input = event.currentTarget;
+function updateMessageDraft(input) {
   input.style.height = "auto";
   input.style.height = `${Math.min(input.scrollHeight, 130)}px`;
   noteTyping();
   scheduleDeferredUpdate();
+}
+
+document.querySelector("#message-input").addEventListener("input", (event) => {
+  updateMessageDraft(event.currentTarget);
 });
 
 document.querySelector("#message-input").addEventListener("blur", stopTyping);
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !document.querySelector("#chat-emoji-picker").hidden) closeChatEmojiPicker();
+});
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {

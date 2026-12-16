@@ -31,7 +31,8 @@ function createApp(serviceWorker = null) {
       prepend(child) { this.children.unshift(child); },
       insertBefore(child, reference) { this.children.splice(this.children.indexOf(reference), 0, child); },
       replaceChildren() {},
-      focus() {}
+      focus() {},
+      setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
     };
   }
   function element(selector) {
@@ -82,7 +83,7 @@ function createApp(serviceWorker = null) {
   const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8")
     .replace(/^bootApp\(\);$/m, "");
   vm.runInContext(`${source}\nthis.testApi = {
-    state, views, isReadByAll, addReadReceipt, queueReadReceipt,
+    state, views, AVATAR_PRESETS, CHAT_EMOJI_CATEGORIES, renderChatEmojiPicker, insertChatEmoji, isReadByAll, addReadReceipt, queueReadReceipt,
     flushReadReceipts, noteTyping, stopTyping, applyAppearance,
     setAttachment, clearAttachment, sendMessage, startRecording, addMediaToBubble,
     addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply,
@@ -224,8 +225,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v29"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v30"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -245,12 +246,15 @@ test("service worker waits for approval and serves the installed shell from its 
   for (const asset of ["./blond-run.png", "./blond-call.png", "./black-haired-run.png", "./black-haired-stand.png"]) {
     assert.ok(added.some((request) => request.url === asset));
   }
+  for (const asset of ["./avatars/forest.jpg", "./avatars/lake.jpg", "./avatars/dog.jpg", "./avatars/cat.jpg", "./avatars/sports.jpg", "./avatars/classic.jpg"]) {
+    assert.ok(added.some((request) => request.url === asset));
+  }
   listeners.message({ data: { type: "ACTIVATE_UPDATE" }, waitUntil(promise) { pending = promise; } });
   await pending;
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -376,7 +380,7 @@ test("user search displays only usernames", async () => {
   assert.equal(button.children[0].textContent, "F");
 });
 
-test("profile avatars can use a preset or a validated uploaded photo", async () => {
+test("profile avatars use photo presets or a validated uploaded photo", async () => {
   const app = createApp();
   app.state.user = { id: "sender" };
   app.state.profile = { user_id: "sender", username: "sender", avatar_preset: "initial", avatar_path: null };
@@ -403,7 +407,10 @@ test("profile avatars can use a preset or a validated uploaded photo", async () 
   await app.chooseAvatarPreset("cat");
   assert.equal(savedAvatar.avatar_preset, "cat");
   assert.equal(savedAvatar.avatar_path, null);
-  assert.equal(app.element("#settings-avatar").textContent, "🐱");
+  assert.equal(app.element("#settings-avatar").children[0].src, "./avatars/cat.jpg");
+  assert.equal(app.AVATAR_PRESETS.forest, "forest.jpg");
+  assert.equal(app.AVATAR_PRESETS.sports, "sports.jpg");
+  assert.equal(app.AVATAR_PRESETS.initial, null);
   await app.uploadProfileAvatar(new Blob(["photo"], { type: "image/png" }));
   assert.equal(uploaded.length, 1);
   assert.match(uploaded[0].path, /^sender\/test-file\.png$/);
@@ -414,6 +421,32 @@ test("profile avatars can use a preset or a validated uploaded photo", async () 
     app.uploadProfileAvatar(new Blob([Buffer.alloc(5 * 1024 * 1024 + 1)], { type: "image/png" })),
     /5 MB/
   );
+});
+
+test("legacy emoji profile choices now resolve to photographic avatars", () => {
+  const app = createApp();
+  app.state.profile = { username: "sender", avatar_preset: "flower", avatar_path: null };
+  app.updateProfileHeader();
+  assert.equal(app.element("#settings-avatar").dataset.avatarPreset, "lake");
+  assert.equal(app.element("#settings-avatar").children[0].src, "./avatars/lake.jpg");
+});
+
+test("Yanyana emoji combinations insert at the selected message-cursor position", () => {
+  const app = createApp();
+  const input = app.element("#message-input");
+  input.value = "Merhaba!";
+  input.selectionStart = 7;
+  input.selectionEnd = 8;
+  input.scrollHeight = 42;
+  assert.ok(app.CHAT_EMOJI_CATEGORIES[0].emojis.some(([emoji]) => emoji === "🫶✨"));
+  app.renderChatEmojiPicker("yanyana");
+  assert.equal(app.createdElements.filter((item) => item.className === "chat-emoji-option").length, 12);
+  app.insertChatEmoji("🫶✨");
+  assert.equal(input.value, "Merhaba🫶✨");
+  assert.equal(input.selectionStart, 10);
+  assert.equal(input.selectionEnd, 10);
+  assert.equal(app.element("#chat-emoji-picker").hidden, true);
+  assert.equal(app.element("#chat-emoji-button").attributes["aria-expanded"], "false");
 });
 
 test("startup still shows setup when no connection is configured", async () => {

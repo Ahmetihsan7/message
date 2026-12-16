@@ -1,4 +1,4 @@
-const CACHE_NAME = "yanyana-shell-v29";
+const CACHE_NAME = "yanyana-shell-v30";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -14,7 +14,13 @@ const APP_SHELL = [
   "./blond-run.png",
   "./blond-call.png",
   "./black-haired-run.png",
-  "./black-haired-stand.png"
+  "./black-haired-stand.png",
+  "./avatars/forest.jpg",
+  "./avatars/lake.jpg",
+  "./avatars/dog.jpg",
+  "./avatars/cat.jpg",
+  "./avatars/sports.jpg",
+  "./avatars/classic.jpg"
 ];
 
 self.addEventListener("install", (event) => {
