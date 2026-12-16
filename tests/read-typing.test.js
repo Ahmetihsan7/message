@@ -350,8 +350,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v39"); return cache; },
-    async keys() { return ["yanyana-shell-v38", "yanyana-shell-v39", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v40"); return cache; },
+    async keys() { return ["yanyana-shell-v39", "yanyana-shell-v40", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -379,7 +379,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v38"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v39"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -418,7 +418,7 @@ test("splash animation uses separate character sprites and updated app icons", (
     assert.equal(png.readUInt32BE(16), 512);
     assert.equal(png.readUInt32BE(20), 768);
   }
-  for (const [file, size] of [["icon-v3-192.png", 192], ["icon-v3-512.png", 512]]) {
+  for (const [file, size] of [["icon-v4-192.png", 192], ["icon-v4-512.png", 512]]) {
     const png = fs.readFileSync(path.join(root, file));
     assert.equal(png.readUInt32BE(16), size);
     assert.equal(png.readUInt32BE(20), size);

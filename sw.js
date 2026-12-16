@@ -1,4 +1,4 @@
-const CACHE_NAME = "yanyana-shell-v39";
+const CACHE_NAME = "yanyana-shell-v40";
 const SHARE_CACHE = "yanyana-shared-content-v1";
 const APP_SHELL = [
   "./",
@@ -12,6 +12,8 @@ const APP_SHELL = [
   "./icon-512.png",
   "./icon-v3-192.png",
   "./icon-v3-512.png",
+  "./icon-v4-192.png",
+  "./icon-v4-512.png",
   "./blond-run.png",
   "./blond-call.png",
   "./black-haired-run.png",
@@ -115,7 +117,7 @@ self.addEventListener("push", (event) => {
     if (visible) return;
     await self.registration.showNotification("Yanyana", {
       body: "Yeni mesajın var",
-      icon: new URL("./icon-v3-192.png", self.registration.scope).href,
+      icon: new URL("./icon-v4-192.png", self.registration.scope).href,
       badge: new URL("./icon-192.png", self.registration.scope).href
     });
   })());
