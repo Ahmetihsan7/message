@@ -350,8 +350,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v41"); return cache; },
-    async keys() { return ["yanyana-shell-v40", "yanyana-shell-v41", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v42"); return cache; },
+    async keys() { return ["yanyana-shell-v41", "yanyana-shell-v42", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -379,7 +379,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v40"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v41"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");

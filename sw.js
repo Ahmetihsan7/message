@@ -1,4 +1,4 @@
-const CACHE_NAME = "yanyana-shell-v41";
+const CACHE_NAME = "yanyana-shell-v42";
 const SHARE_CACHE = "yanyana-shared-content-v1";
 const APP_SHELL = [
   "./",
