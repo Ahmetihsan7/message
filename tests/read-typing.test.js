@@ -350,8 +350,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v38"); return cache; },
-    async keys() { return ["yanyana-shell-v37", "yanyana-shell-v38", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v39"); return cache; },
+    async keys() { return ["yanyana-shell-v38", "yanyana-shell-v39", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -379,7 +379,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v37"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v38"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -591,22 +591,47 @@ test("profile storage notices are removed and home text cannot trigger text sele
   assert.match(styles, /#home-view input,\s*#home-view textarea,\s*#home-view \[contenteditable="true"\]\s*\{[^}]*user-select:\s*text;/);
 });
 
-test("Yanyana emoji combinations insert at the selected message-cursor position", () => {
+test("emoji choices insert at the selected message-cursor position", () => {
   const app = createApp();
   const input = app.element("#message-input");
   input.value = "Merhaba!";
   input.selectionStart = 7;
   input.selectionEnd = 8;
   input.scrollHeight = 42;
-  assert.ok(app.CHAT_EMOJI_CATEGORIES[0].emojis.some(([emoji]) => emoji === "🫶✨"));
-  app.renderChatEmojiPicker("yanyana");
-  assert.equal(app.createdElements.filter((item) => item.className === "chat-emoji-option").length, 12);
-  app.insertChatEmoji("🫶✨");
-  assert.equal(input.value, "Merhaba🫶✨");
-  assert.equal(input.selectionStart, 10);
-  assert.equal(input.selectionEnd, 10);
+  app.renderChatEmojiPicker("faces");
+  assert.ok(app.createdElements.filter((item) => item.className === "chat-emoji-option").length > 16);
+  assert.ok(app.CHAT_EMOJI_CATEGORIES.some((category) => category.id === "gestures"));
+  assert.ok(!app.CHAT_EMOJI_CATEGORIES.some((category) => category.id === "yanyana"));
+  app.insertChatEmoji("🥰");
+  assert.equal(input.value, "Merhaba🥰");
+  assert.equal(input.selectionStart, 9);
+  assert.equal(input.selectionEnd, 9);
   assert.equal(app.element("#chat-emoji-picker").hidden, true);
   assert.equal(app.element("#chat-emoji-button").attributes["aria-expanded"], "false");
+});
+
+test("emoji-only messages are large and edits update their appearance", () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  const message = {
+    id: "emoji-message", room_id: "room", sender_id: "friend", body: "👨‍👩‍👧‍👦 🇹🇷 1️⃣ 👍🏽",
+    created_at: "2026-01-02T00:00:00Z", message_kind: "text", edited_at: null
+  };
+  app.state.messages.push(message);
+  const rendered = app.buildMessageElement(message);
+  const body = rendered.children[0].children[0];
+  assert.equal(body.className, "message-body emoji-only");
+  const edited = { hidden: true };
+  app.document.querySelectorAll = (selector) => selector === "#messages .message" ? [{
+    dataset: { messageId: message.id },
+    querySelector: (query) => query === ".message-body" ? body : edited
+  }] : [];
+  app.applyMessageUpdate({ ...message, body: "Merhaba 😊" });
+  assert.equal(body.className, "message-body");
+  app.applyMessageUpdate({ ...message, body: "❤️‍🔥 🫶" });
+  assert.equal(body.className, "message-body emoji-only");
+  app.applyMessageUpdate({ ...message, body: "123" });
+  assert.equal(body.className, "message-body");
 });
 
 test("startup still shows setup when no connection is configured", async () => {

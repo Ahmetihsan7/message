@@ -220,16 +220,17 @@
                 <div><strong id="reply-preview-author"></strong><span id="reply-preview-text"></span></div>
                 <button id="cancel-reply" type="button" aria-label="Yanıtlamayı iptal et">×</button>
               </div>
-              <div id="chat-emoji-picker" class="chat-emoji-picker" role="region" aria-label="Yanyana emoji seçici" hidden>
+              <div id="chat-emoji-picker" class="chat-emoji-picker" role="region" aria-label="Emoji seçici" hidden>
                 <div class="chat-emoji-header">
-                  <div><strong>Yanyana emojileri</strong><span>Mesajına eklemek için dokun</span></div>
+                  <div><strong>Emojiler</strong><span>Mesajına eklemek için dokun</span></div>
                   <button id="chat-emoji-close" type="button" aria-label="Emoji seçimini kapat">×</button>
                 </div>
                 <div class="chat-emoji-categories" role="group" aria-label="Emoji kategorileri">
-                  <button type="button" data-emoji-category="yanyana" aria-pressed="true">Yanyana</button>
-                  <button type="button" data-emoji-category="faces" aria-pressed="false">Yüzler</button>
+                  <button type="button" data-emoji-category="faces" aria-pressed="true">Yüzler</button>
                   <button type="button" data-emoji-category="hearts" aria-pressed="false">Kalpler</button>
                   <button type="button" data-emoji-category="nature" aria-pressed="false">Doğa</button>
+                  <button type="button" data-emoji-category="gestures" aria-pressed="false">Eller</button>
+                  <button type="button" data-emoji-category="food" aria-pressed="false">Yiyecek</button>
                   <button type="button" data-emoji-category="fun" aria-pressed="false">Eğlence</button>
                 </div>
                 <div id="chat-emoji-grid" class="chat-emoji-grid" role="group" aria-label="Emojiler"></div>
@@ -275,7 +276,7 @@
                 <button id="record-button" class="attach-button" type="button" aria-label="Ses kaydı başlat" title="Ses kaydı başlat">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"></path></svg>
                 </button>
-                <button id="chat-emoji-button" class="attach-button chat-emoji-trigger" type="button" aria-label="Yanyana emojilerini aç" title="Yanyana emojileri" aria-controls="chat-emoji-picker" aria-expanded="false">
+                <button id="chat-emoji-button" class="attach-button chat-emoji-trigger" type="button" aria-label="Emojileri aç" title="Emojiler" aria-controls="chat-emoji-picker" aria-expanded="false">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 14s1.3 2 4 2 4-2 4-2"></path><path d="M9 9h.01M15 9h.01"></path></svg>
                 </button>
                 <label class="sr-only" for="message-input">Mesajınız</label>

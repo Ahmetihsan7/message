@@ -36,23 +36,21 @@ const LEGACY_AVATAR_PRESETS = Object.freeze({
 });
 const CHAT_EMOJI_CATEGORIES = Object.freeze([
   {
-    id: "yanyana",
-    label: "Yanyana",
-    emojis: [
-      ["🫶✨", "Yan yanayız"], ["🤝💜", "Dostluk"], ["💬🌙", "Gece sohbeti"],
-      ["🥹🫂", "Sıcacık sarılma"], ["👀💭", "Aklımdasın"], ["💌☀️", "Güzel mesaj"],
-      ["🧸💜", "Sevgi dolu"], ["🌿🫶", "İçim açıldı"], ["🚀💫", "Birlikte ileri"],
-      ["🎧🌧️", "Aynı şarkı"], ["🏡🤍", "Yanındayım"], ["☕🗨️", "Bir kahve sohbeti"]
-    ]
-  },
-  {
     id: "faces",
     label: "Yüzler",
     emojis: [
       ["😀", "Gülümse"], ["😄", "Kahkaha"], ["😂", "Gülmekten ağla"], ["🥹", "Duygulandım"],
       ["😍", "Bayıldım"], ["🥰", "Sevgi"], ["😎", "Havalı"], ["🤔", "Düşünüyorum"],
       ["😴", "Uykum geldi"], ["🥳", "Kutluyorum"], ["😱", "Çok şaşırdım"], ["🤗", "Sarılıyorum"],
-      ["😅", "Biraz utandım"], ["🙃", "Ters köşe"], ["🤩", "Harika"], ["😌", "Oh be"]
+      ["😅", "Biraz utandım"], ["🙃", "Ters köşe"], ["🤩", "Harika"], ["😌", "Oh be"],
+      ["😊", "Mutlu"], ["😉", "Göz kırpma"], ["🤣", "Kahkaha"], ["😆", "Neşeli"],
+      ["😁", "Gülen yüz"], ["😃", "Sevinç"], ["😇", "Melek"], ["🙂", "Gülümseyen yüz"],
+      ["😘", "Öpücük"], ["😋", "Lezzetli"], ["😜", "Şakacı"], ["🤪", "Çılgın"],
+      ["🫠", "Eriyorum"], ["😏", "Muzip"], ["😔", "Üzgün"], ["😭", "Ağlıyorum"],
+      ["😢", "Gözyaşı"], ["😡", "Kızgın"], ["😤", "Sinirli"], ["😳", "Utandım"],
+      ["😲", "Şaşkın"], ["😯", "Hayret"], ["😬", "Gergin"], ["🤭", "Kıkırdama"],
+      ["🤫", "Sessiz"], ["🫣", "Gizlice bakma"], ["🤨", "Şüpheli"], ["😷", "Hasta"],
+      ["🤒", "Ateşli"], ["🤧", "Hapşırma"], ["🥱", "Esneme"], ["😵", "Başım dönüyor"]
     ]
   },
   {
@@ -61,7 +59,10 @@ const CHAT_EMOJI_CATEGORIES = Object.freeze([
     emojis: [
       ["❤️", "Kırmızı kalp"], ["🧡", "Turuncu kalp"], ["💛", "Sarı kalp"], ["💚", "Yeşil kalp"],
       ["🩵", "Açık mavi kalp"], ["💙", "Mavi kalp"], ["💜", "Mor kalp"], ["🩷", "Pembe kalp"],
-      ["🤍", "Beyaz kalp"], ["🖤", "Siyah kalp"], ["💖", "Parıltılı kalp"], ["💞", "Dönen kalpler"]
+      ["🤍", "Beyaz kalp"], ["🖤", "Siyah kalp"], ["💖", "Parıltılı kalp"], ["💞", "Dönen kalpler"],
+      ["🤎", "Kahverengi kalp"], ["🩶", "Gri kalp"], ["💗", "Büyüyen kalp"], ["💓", "Atan kalp"],
+      ["💕", "İki kalp"], ["💘", "Aşk oku"], ["💝", "Hediyeli kalp"], ["💔", "Kırık kalp"],
+      ["❤️‍🔥", "Alevli kalp"], ["❤️‍🩹", "İyileşen kalp"], ["💌", "Aşk mektubu"], ["💟", "Kalp süsü"]
     ]
   },
   {
@@ -70,7 +71,38 @@ const CHAT_EMOJI_CATEGORIES = Object.freeze([
     emojis: [
       ["🌿", "Yaprak"], ["🌻", "Ayçiçeği"], ["🌈", "Gökkuşağı"], ["🌊", "Dalga"],
       ["🌙", "Ay"], ["☀️", "Güneş"], ["🌸", "Çiçek"], ["🍀", "Yonca"],
-      ["🐱", "Kedi"], ["🐶", "Köpek"], ["🦋", "Kelebek"], ["🐼", "Panda"]
+      ["🐱", "Kedi"], ["🐶", "Köpek"], ["🦋", "Kelebek"], ["🐼", "Panda"],
+      ["🌺", "Hibiskus"], ["🌷", "Lale"], ["🌹", "Gül"], ["🌼", "Papatya"],
+      ["🌴", "Palmiye"], ["🌵", "Kaktüs"], ["🌲", "Çam"], ["🍁", "Akçaağaç yaprağı"],
+      ["⭐", "Yıldız"], ["🌟", "Parlayan yıldız"], ["☁️", "Bulut"], ["❄️", "Kar tanesi"],
+      ["🐻", "Ayı"], ["🐰", "Tavşan"], ["🦊", "Tilki"], ["🦁", "Aslan"],
+      ["🐯", "Kaplan"], ["🐸", "Kurbağa"], ["🐢", "Kaplumbağa"], ["🐬", "Yunus"],
+      ["🐝", "Arı"], ["🐞", "Uğur böceği"], ["🦄", "Tek boynuzlu at"], ["🐾", "Pati"]
+    ]
+  },
+  {
+    id: "gestures",
+    label: "Eller",
+    emojis: [
+      ["👋", "El salla"], ["🤚", "Kalkık el"], ["🖐️", "Açık el"], ["✋", "Dur"],
+      ["👌", "Tamam"], ["🤌", "Parmaklar birleşik"], ["🤏", "Azıcık"], ["✌️", "Zafer"],
+      ["🤞", "Şans"], ["🤟", "Seni seviyorum"], ["🤘", "Rock"], ["🤙", "Ara beni"],
+      ["👈", "Sola işaret"], ["👉", "Sağa işaret"], ["👆", "Yukarı işaret"], ["👇", "Aşağı işaret"],
+      ["👍", "Beğendim"], ["👎", "Beğenmedim"], ["✊", "Yumruk"], ["👊", "Yumruk tokuşturma"],
+      ["👏", "Alkış"], ["🙌", "Yaşasın"], ["🫶", "Kalp eller"], ["🤝", "El sıkışma"],
+      ["🙏", "Teşekkür"], ["💪", "Güçlü"], ["🫂", "Sarılma"], ["👀", "Gözler"]
+    ]
+  },
+  {
+    id: "food",
+    label: "Yiyecek",
+    emojis: [
+      ["🍕", "Pizza"], ["🍔", "Hamburger"], ["🍟", "Patates kızartması"], ["🌮", "Taco"],
+      ["🍣", "Suşi"], ["🍝", "Makarna"], ["🍜", "Erişte"], ["🥐", "Kruvasan"],
+      ["🍎", "Elma"], ["🍓", "Çilek"], ["🍉", "Karpuz"], ["🍇", "Üzüm"],
+      ["🍌", "Muz"], ["🍒", "Kiraz"], ["🍍", "Ananas"], ["🍑", "Şeftali"],
+      ["🍰", "Pasta"], ["🎂", "Doğum günü pastası"], ["🍪", "Kurabiye"], ["🍫", "Çikolata"],
+      ["🍦", "Dondurma"], ["🍩", "Donut"], ["☕", "Kahve"], ["🧋", "Baloncuklu çay"]
     ]
   },
   {
@@ -79,7 +111,11 @@ const CHAT_EMOJI_CATEGORIES = Object.freeze([
     emojis: [
       ["🎉", "Kutlama"], ["🎂", "Doğum günü"], ["🎈", "Balon"], ["🎮", "Oyun"],
       ["🎵", "Müzik"], ["🚀", "Roket"], ["✨", "Parıltı"], ["🔥", "Alev"],
-      ["🍕", "Pizza"], ["🍓", "Çilek"], ["⚽", "Futbol"], ["🏆", "Kupa"]
+      ["⚽", "Futbol"], ["🏆", "Kupa"], ["🎁", "Hediye"], ["🎊", "Konfeti"],
+      ["🎬", "Sinema"], ["🎤", "Mikrofon"], ["🎧", "Kulaklık"], ["🎸", "Gitar"],
+      ["🎨", "Resim"], ["🎲", "Zar"], ["🧸", "Oyuncak ayı"], ["🪄", "Sihirli değnek"],
+      ["💫", "Kayan yıldız"], ["🎯", "Hedef"], ["🚗", "Araba"], ["✈️", "Uçak"],
+      ["🏀", "Basketbol"], ["🎾", "Tenis"], ["🏅", "Madalya"], ["🎶", "Notalar"]
     ]
   }
 ]);
@@ -1858,6 +1894,12 @@ function startMessageEdit(message) {
   document.querySelector("#edit-message-input").focus();
 }
 
+function setMessageBody(body, text) {
+  const emojiOnly = /^(?=[\s\S]*[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3])(?:\s|(?:\p{Regional_Indicator}{2}|[#*0-9]\ufe0f?\u20e3|\p{Extended_Pictographic}[\ufe0e\ufe0f]?\p{Emoji_Modifier}?(?:\u200d\p{Extended_Pictographic}[\ufe0e\ufe0f]?\p{Emoji_Modifier}?)*)(?:[\u{e0020}-\u{e007e}]*\u{e007f})?)+$/u.test(text);
+  body.className = `message-body${emojiOnly ? " emoji-only" : ""}`;
+  body.textContent = text;
+}
+
 function applyMessageUpdate(update) {
   if (state.currentRoom?.id !== update.room_id) return;
   const message = state.messages.find((item) => item.id === update.id);
@@ -1874,7 +1916,7 @@ function applyMessageUpdate(update) {
   document.querySelectorAll("#messages .message").forEach((element) => {
     if (element.dataset.messageId !== update.id) return;
     const body = element.querySelector(".message-body");
-    body.textContent = update.body;
+    setMessageBody(body, update.body);
     body.hidden = update.attachment_path && (
       (update.message_kind === "audio" && update.body === "Ses kaydı")
       || (update.message_kind === "video" && update.body === "Video")
@@ -2019,7 +2061,7 @@ function closeReactionPicker() {
   document.querySelector("#custom-reaction").value = "";
 }
 
-let selectedChatEmojiCategory = "yanyana";
+let selectedChatEmojiCategory = "faces";
 
 function renderChatEmojiPicker(category = selectedChatEmojiCategory) {
   const selected = CHAT_EMOJI_CATEGORIES.find((item) => item.id === category);
@@ -2146,8 +2188,7 @@ function buildMessageElement(message) {
     addMediaToBubble(bubble, message);
   }
   const body = document.createElement("span");
-  body.className = "message-body";
-  body.textContent = message.body;
+  setMessageBody(body, message.body);
   body.hidden = message.attachment_path && (
     (message.message_kind === "audio" && message.body === "Ses kaydı")
     || (message.message_kind === "video" && message.body === "Video")

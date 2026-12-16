@@ -334,6 +334,7 @@ input::placeholder, textarea::placeholder { color: #a9adbb; }
 .message-avatar { width: 22px; height: 22px; font-size: 12px; }
 .message-bubble { min-width: 0; grid-column: 1 / -1; padding: 11px 15px; border: 1px solid #e9e8f1; border-radius: 18px 18px 18px 6px; color: var(--received-bubble-text, #343449); background: var(--received-bubble-background, #fff); box-shadow: 0 4px 14px rgba(54, 46, 90, .055); font-size: max(16px, calc(14px * var(--text-scale, 1.2))); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
 .message.mine .message-bubble { border-color: transparent; border-radius: 18px 18px 6px 18px; color: var(--sent-bubble-text, white); background: var(--sent-bubble-background, linear-gradient(145deg, #8469e8, #6d50d3)); box-shadow: 0 5px 16px rgba(105, 78, 201, .16); }
+.message-body.emoji-only { font-size: 36px; line-height: 1.35; }
 .message-bubble { touch-action: pan-y; }
 .reply-quote { display: flex; min-width: 0; flex-direction: column; margin-bottom: 7px; padding: 6px 9px; border-left: 3px solid currentColor; border-radius: 6px; background: transparent; font-size: 13px; line-height: 1.4; }
 .reply-quote span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
