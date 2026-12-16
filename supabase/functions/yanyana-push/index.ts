@@ -98,7 +98,7 @@ Deno.serve(async (request: Request) => {
               keys: { p256dh: subscription.p256dh, auth: subscription.auth_key }
             },
             JSON.stringify({ type: "message" }),
-            { TTL: 3600, vapidDetails: { subject: supabaseUrl, ...keys } }
+            { TTL: 3600, urgency: "high", vapidDetails: { subject: supabaseUrl, ...keys } }
           );
           sent += 1;
         } catch (error) {

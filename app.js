@@ -3,6 +3,8 @@ const PENDING_PROFILE_KEY = "yanyana.pending-profile";
 const REFERRAL_KEY = "yanyana.pending-referral";
 const APPEARANCE_KEY = "yanyana.appearance";
 const ROOM_APPEARANCE_KEY = "yanyana.room-appearance";
+const SHARED_CONTENT_KEY = "yanyana.pending-shared-content";
+const SHARE_CACHE = "yanyana-shared-content-v1";
 const USERNAME_PATTERN = /^[a-z0-9_]{3,24}$/;
 const MEDIA_BUCKET = "yanyana-chat-media";
 const AVATAR_BUCKET = "yanyana-avatars";
@@ -138,6 +140,8 @@ const state = {
   isSending: false,
   avatarSaving: false,
   inboxSubscription: null,
+  incomingShare: null,
+  sharePreparing: false,
   inboxDisconnected: false,
   inboxSyncSequence: 0,
   conversationLoadSequence: 0,
@@ -251,6 +255,7 @@ function setAvatarContent(avatar, label, profile) {
     if (imageName) {
       const image = document.createElement("img");
       image.alt = "";
+      image.draggable = false;
       image.src = `./avatars/${imageName}`;
       image.addEventListener("error", () => {
         avatar.dataset.avatarPreset = "initial";
@@ -265,6 +270,7 @@ function setAvatarContent(avatar, label, profile) {
   if (profile?.avatar_path) {
     const image = document.createElement("img");
     image.alt = "";
+    image.draggable = false;
     image.src = state.client.storage.from(AVATAR_BUCKET).getPublicUrl(profile.avatar_path).data.publicUrl;
     image.addEventListener("error", showPreset, { once: true });
     avatar.append(image);
@@ -447,7 +453,8 @@ async function enterApp() {
     showNotice("home-error", displayError(loadError));
   }
   subscribeToInbox();
-  await openReferralChat();
+  await loadIncomingShare();
+  if (!state.incomingShare) await openReferralChat();
 }
 
 function notificationsSupported() {
@@ -458,6 +465,10 @@ function notificationsSupported() {
 function decodePushKey(key) {
   const padded = (key + "=".repeat((4 - key.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/");
   return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
+}
+
+function notificationPreferenceKey() {
+  return `yanyana.push-enabled.${state.user.id}`;
 }
 
 async function refreshNotificationButton() {
@@ -471,11 +482,18 @@ async function refreshNotificationButton() {
   const registration = await navigator.serviceWorker.ready;
   const subscription = await registration.pushManager.getSubscription();
   let enabled = false;
-  if (subscription && window.Notification.permission === "granted") {
-    const { data, error } = await state.client.from("push_subscriptions")
-      .select("endpoint").eq("endpoint", subscription.endpoint).maybeSingle();
-    if (error) throw error;
-    enabled = Boolean(data);
+  if (window.Notification.permission === "granted") {
+    if (subscription) {
+      const { data, error } = await state.client.from("push_subscriptions")
+        .select("endpoint").eq("endpoint", subscription.endpoint).maybeSingle();
+      if (error) throw error;
+      enabled = Boolean(data);
+    }
+    if (!enabled && (subscription || localStorage.getItem(notificationPreferenceKey()) === "true")) {
+      await enableNotifications();
+      enabled = true;
+    }
+    if (enabled) localStorage.setItem(notificationPreferenceKey(), "true");
   }
   button.dataset.enabled = String(enabled);
   button.disabled = false;
@@ -487,7 +505,8 @@ async function refreshNotificationButton() {
 
 async function enableNotifications() {
   if (!notificationsSupported()) throw new Error("Bu cihaz bildirimleri desteklemiyor.");
-  const permission = await window.Notification.requestPermission();
+  const permission = window.Notification.permission === "granted"
+    ? "granted" : await window.Notification.requestPermission();
   if (permission !== "granted") {
     throw new Error("Bildirim izni verilmedi. Telefon ve tarayıcı bildirim ayarlarını kontrol edin.");
   }
@@ -523,17 +542,22 @@ async function enableNotifications() {
     }
     throw result.error;
   }
+  localStorage.setItem(notificationPreferenceKey(), "true");
 }
 
 async function disableNotifications() {
   if (!notificationsSupported()) return;
   const registration = await navigator.serviceWorker.ready;
   const subscription = await registration.pushManager.getSubscription();
-  if (!subscription) return;
+  if (!subscription) {
+    localStorage.removeItem(notificationPreferenceKey());
+    return;
+  }
   const { error } = await state.client.from("push_subscriptions")
     .delete().eq("endpoint", subscription.endpoint);
   if (error) throw error;
   if (!await subscription.unsubscribe()) throw new Error("Telefonun bildirim aboneliği kaldırılamadı.");
+  localStorage.removeItem(notificationPreferenceKey());
 }
 
 async function saveProfile(username) {
@@ -755,9 +779,137 @@ async function loadConversations() {
     const time = document.createElement("time");
     time.textContent = latestMessage ? formatTime(latestMessage.created_at) : "";
     button.append(copy, time);
-    button.addEventListener("click", () => openRoom(room));
+    button.addEventListener("click", () => selectConversation(room).catch((error) => {
+      showNotice("home-error", `Sohbet açılamadı: ${displayError(error)}`);
+    }));
     list.append(button);
   });
+}
+
+function shareLocation() {
+  return new URL(window.location.href);
+}
+
+function rememberIncomingShare() {
+  const id = shareLocation().searchParams.get("share");
+  if (id && /^[0-9a-f-]{36}$/i.test(id)) localStorage.setItem(SHARED_CONTENT_KEY, id);
+}
+
+function clearShareLocation() {
+  const url = shareLocation();
+  url.searchParams.delete("share");
+  url.searchParams.delete("share_error");
+  window.history.replaceState(window.history.state, "", url.href);
+}
+
+async function loadIncomingShare() {
+  const url = shareLocation();
+  const shareError = url.searchParams.get("share_error");
+  if (shareError) {
+    const errors = {
+      multiple: "Bir seferde yalnızca bir fotoğraf veya video paylaşabilirsin.",
+      type: "Bu dosya türü desteklenmiyor.",
+      size: "Fotoğraf 10 MB, video 50 MB boyutunu geçemez.",
+      text: "Paylaşılan metin çok uzun.",
+      empty: "Paylaşılacak içerik bulunamadı.",
+      storage: "Paylaşılan içerik cihazda saklanamadı. Lütfen tekrar dene."
+    };
+    showNotice("home-error", errors[shareError] || "Paylaşılan içerik alınamadı.");
+    clearShareLocation();
+    return;
+  }
+  const id = url.searchParams.get("share") || localStorage.getItem(SHARED_CONTENT_KEY);
+  if (!id) return;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    showNotice("home-error", "Paylaşılan içerik bağlantısı geçersiz.");
+    clearShareLocation();
+    localStorage.removeItem(SHARED_CONTENT_KEY);
+    return;
+  }
+  try {
+    const cache = await caches.open(SHARE_CACHE);
+    const key = new URL(`./__incoming_share__/${id}`, window.location.href).href;
+    const response = await cache.match(key);
+    if (!response || Number(response.headers.get("X-Yanyana-Expires")) < Date.now()) {
+      if (response) await cache.delete(key);
+      clearShareLocation();
+      localStorage.removeItem(SHARED_CONTENT_KEY);
+      showNotice("home-error", "Paylaşılan içeriğin süresi doldu. Lütfen yeniden paylaş.");
+      return;
+    }
+    const form = await response.formData();
+    const parts = ["title", "text", "url"].map((name) => {
+      const value = form.get(name);
+      return typeof value === "string" ? value.trim() : "";
+    });
+    const text = parts.filter((value, index) => value && !parts.some(
+      (other, otherIndex) => otherIndex !== index && other && other.includes(value)
+        && (other.length > value.length || otherIndex < index)
+    )).join("\n");
+    const files = form.getAll("files").filter((file) => typeof file !== "string" && file.size > 0);
+    const file = files[0] || null;
+    const mime = file?.type.split(";")[0].toLowerCase();
+    const kind = file && IMAGE_TYPES.has(mime) ? "image" : file && VIDEO_TYPES.has(mime) ? "video" : null;
+    let error = "";
+    if (files.length > 1) error = "Bir seferde yalnızca bir fotoğraf veya video paylaşabilirsin.";
+    else if (file && !kind) error = "Bu dosya türü desteklenmiyor.";
+    else if (file && file.size > (kind === "video" ? MAX_VIDEO_BYTES : MAX_MEDIA_BYTES)) error = "Paylaşılan dosya çok büyük.";
+    else if (text.length > 4000) error = "Paylaşılan metin 4000 karakterden uzun.";
+    else if (!text && !file) error = "Paylaşılacak içerik bulunamadı.";
+    state.incomingShare = { id, key, cache, text, file, kind, error };
+    document.querySelector("#incoming-share-preview").textContent = error || text || file.name || "Fotoğraf veya video";
+    document.querySelector("#incoming-share").hidden = false;
+  } catch (error) {
+    showNotice("home-error", `Paylaşılan içerik açılamadı: ${displayError(error)}`);
+  }
+}
+
+async function clearIncomingShare() {
+  const share = state.incomingShare;
+  if (!share) return;
+  const removed = await share.cache.delete(share.key);
+  if (!removed) throw new Error("Paylaşılan içerik cihazdan temizlenemedi.");
+  state.incomingShare = null;
+  localStorage.removeItem(SHARED_CONTENT_KEY);
+  clearShareLocation();
+  document.querySelector("#incoming-share").hidden = true;
+}
+
+async function selectConversation(room) {
+  const share = state.incomingShare;
+  if (!share) return openRoom(room);
+  if (state.sharePreparing) return;
+  if (share.error) {
+    showNotice("home-error", share.error);
+    return;
+  }
+  if (state.pendingAttachment || state.recorder || state.recordingPending || state.recordingStream
+      || state.isSending || state.editSaving || document.querySelector("#message-input").value) {
+    showNotice("home-error", "Önce mevcut mesaj taslağını veya ekini tamamla ya da kaldır.");
+    return;
+  }
+  state.sharePreparing = true;
+  try {
+    await openRoom(room);
+    if (state.currentRoom?.id !== room.id || state.incomingShare !== share) return;
+    if (state.pendingAttachment || document.querySelector("#message-input").value) {
+      showNotice("chat-error", "Önce mevcut mesaj taslağını veya ekini tamamla ya da kaldır.");
+      return;
+    }
+    if (share.file) setAttachment(share.file, share.kind);
+    const input = document.querySelector("#message-input");
+    input.value = share.text;
+    updateMessageDraft(input);
+    try {
+      await clearIncomingShare();
+    } catch (error) {
+      showNotice("chat-error", `Paylaşılan içerik hazır ancak cihazdan temizlenemedi: ${displayError(error)}`);
+      return;
+    }
+    showToast("Paylaşım hazır. Göndermek için gönder düğmesine bas.");
+  } finally {
+    state.sharePreparing = false;
+  }
 }
 
 async function searchUsers(query) {
@@ -3119,6 +3271,10 @@ document.querySelector("#join-by-code-button").addEventListener("click", () => {
   if (!form.hidden) document.querySelector("#invite-code").focus();
 });
 
+document.querySelector("#incoming-share-cancel").addEventListener("click", () => {
+  clearIncomingShare().catch((error) => showNotice("home-error", `Paylaşım iptal edilemedi: ${displayError(error)}`));
+});
+
 document.querySelector("#join-code-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -3174,6 +3330,14 @@ document.querySelector("#start-chat-button").addEventListener("click", () => {
 document.querySelector("#signout-button").addEventListener("click", async () => {
   if (!prepareRoomChange()) return;
   clearNotice("application-error");
+  if (state.incomingShare) {
+    try {
+      await clearIncomingShare();
+    } catch (error) {
+      showNotice("application-error", `Paylaşım temizlenemediği için çıkış yapılmadı: ${displayError(error)}`);
+      return;
+    }
+  }
   stopTyping();
   await state.typingRequests;
   try {
@@ -3219,6 +3383,7 @@ document.querySelector("#edit-profile-button").addEventListener("click", () => {
 
 async function startApp() {
   try {
+    rememberIncomingShare();
     loadAppearance();
     const deployedConfig = window.YANYANA_CONFIG;
     let config = deployedConfig && isValidConfig(deployedConfig.url, deployedConfig.key)

@@ -63,7 +63,8 @@ function createApp(serviceWorker = null) {
     querySelectorAll() { return []; },
     addEventListener(type, callback) { this.listeners[type] = callback; }
   };
-  const window = { setTimeout, clearTimeout, setInterval, clearInterval, listeners: {}, addEventListener(type, callback) { this.listeners[type] = callback; }, matchMedia: (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" }), location: { reload() {} } };
+  const window = { setTimeout, clearTimeout, setInterval, clearInterval, listeners: {}, addEventListener(type, callback) { this.listeners[type] = callback; }, matchMedia: (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" }), location: { href: "https://example.test/", reload() {} } };
+  window.history = { state: null, replaceState(_state, _title, url) { window.location.href = url; } };
   const storage = new Map();
   class TestUrl extends URL {}
   TestUrl.createObjectURL = () => "blob:test";
@@ -89,12 +90,12 @@ function createApp(serviceWorker = null) {
     flushReadReceipts, noteTyping, stopTyping, applyAppearance,
     setAttachment, clearAttachment, sendMessage, startRecording, addMediaToBubble,
     addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply,
-    enableNotifications, disableNotifications, startMessageEdit, applyMessageUpdate, buildMessageElement,
+    enableNotifications, disableNotifications, refreshNotificationButton, startMessageEdit, applyMessageUpdate, buildMessageElement,
     selectPhotoEmoji, startApp, showView, openRoom, loadRoomAppearance, saveRoomColor, colorText, saveMediaToGallery,
     saveProfile, updateProfileHeader, searchUsers, messageAuthor, chooseAvatarPreset, uploadProfileAvatar,
     loadAppearance, bootApp, checkUpdatesOnResume, scheduleDeferredUpdate,
     escapeMessageSearchTerm, fetchMessageSearchMatches, searchMessages, navigateToMessageSearchResult,
-    subscribeToInbox, refreshOpenRoomMessages, loadConversations
+    subscribeToInbox, refreshOpenRoomMessages, loadConversations, rememberIncomingShare, loadIncomingShare, selectConversation
   };`, context);
   return { ...context.testApi, document, element, context, createdElements };
 }
@@ -349,8 +350,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v36"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "yanyana-shell-v34", "yanyana-shell-v35", "yanyana-shell-v36", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v37"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "yanyana-shell-v34", "yanyana-shell-v35", "yanyana-shell-v36", "yanyana-shell-v37", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -378,7 +379,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "yanyana-shell-v34", "yanyana-shell-v35"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "yanyana-shell-v34", "yanyana-shell-v35", "yanyana-shell-v36"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -553,6 +554,15 @@ test("legacy emoji profile choices now resolve to photographic avatars", () => {
   app.updateProfileHeader();
   assert.equal(app.element("#settings-avatar").dataset.avatarPreset, "lake");
   assert.equal(app.element("#settings-avatar").children[0].src, "./avatars/lake.jpg");
+});
+
+test("avatar images cannot receive long-press image menus or be dragged", () => {
+  const app = createApp();
+  app.state.profile = { username: "sender", avatar_preset: "dog", avatar_path: null };
+  app.updateProfileHeader();
+  assert.equal(app.element("#profile-avatar").children[0].draggable, false);
+  const styles = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
+  assert.match(styles, /\.avatar img\s*\{[^}]*pointer-events:\s*none/);
 });
 
 test("avatar database migration allows every photographic preset", () => {
@@ -750,7 +760,7 @@ test("returning to the app reloads missed messages without discarding a draft", 
     created_at: "2026-01-02T00:00:00Z", message_kind: "text", edited_at: null
   };
   let messageLoads = 0;
-  app.state.client.from = (table) => ({
+  app.state.client.from = () => ({
     select() { return this; },
     eq() { return this; },
     order() { return this; },
@@ -1098,6 +1108,129 @@ test("failed subscription storage removes the newly created device subscription"
   app.state.client.from = () => ({ upsert: async () => ({ error: new Error("storage failed") }) });
   await assert.rejects(app.enableNotifications(), /storage failed/);
   assert.equal(unsubscribed, true);
+});
+
+test("a previously enabled notification subscription is repaired without prompting", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.context.localStorage.setItem("yanyana.push-enabled.sender", "true");
+  app.context.window.isSecureContext = true;
+  app.context.window.PushManager = function () {};
+  app.context.window.Notification = { permission: "granted", requestPermission() { throw new Error("unexpected prompt"); } };
+  let subscription = null;
+  let saved;
+  const device = {
+    endpoint: "https://fcm.googleapis.com/fcm/send/new",
+    toJSON() { return { endpoint: this.endpoint, keys: { p256dh: "public", auth: "auth" } }; }
+  };
+  app.context.navigator.serviceWorker = { ready: Promise.resolve({ pushManager: {
+    async getSubscription() { return subscription; },
+    async subscribe() { subscription = device; return device; }
+  } }) };
+  app.state.client.functions = { invoke: async () => ({ data: { publicKey: "AQID" }, error: null }) };
+  app.state.client.from = () => ({ async upsert(row) { saved = row; return { error: null }; } });
+  await app.refreshNotificationButton();
+  assert.equal(saved.endpoint, device.endpoint);
+  assert.equal(app.element("#notification-button").dataset.enabled, "true");
+});
+
+test("share target stores a single photo and redirects without sending it", async () => {
+  const listeners = {};
+  const stored = new Map();
+  const cache = {
+    async keys() { return []; },
+    async put(key, value) { stored.set(key, value); },
+    async match(key) { return stored.get(key); },
+    async delete(key) { return stored.delete(key); }
+  };
+  const self = {
+    location: { origin: "https://example.test" },
+    registration: { scope: "https://example.test/app/" },
+    addEventListener(name, callback) { listeners[name] = callback; }
+  };
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "manifest.json"), "utf8"));
+  assert.equal(manifest.share_target.method, "POST");
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8"), {
+    self, URL, Request, Response, FormData, caches: { async open() { return cache; } },
+    crypto: { randomUUID: () => "12345678-1234-1234-1234-123456789abc" }, console, Date
+  });
+  const form = new FormData();
+  form.append("text", "Selam");
+  form.append("files", new Blob(["photo"], { type: "image/png" }), "photo.png");
+  let result;
+  listeners.fetch({
+    request: new Request("https://example.test/app/share-target", { method: "POST", body: form }),
+    respondWith(promise) { result = promise; }
+  });
+  const response = await result;
+  assert.equal(response.status, 303);
+  assert.match(response.headers.get("location"), /share=12345678-1234-1234-1234-123456789abc/);
+  const saved = await stored.get("https://example.test/app/__incoming_share__/12345678-1234-1234-1234-123456789abc").formData();
+  assert.equal(saved.get("text"), "Selam");
+  assert.equal(saved.get("files").type, "image/png");
+
+  form.append("files", new Blob(["second"], { type: "image/png" }), "second.png");
+  listeners.fetch({
+    request: new Request("https://example.test/app/share-target", { method: "POST", body: form }),
+    respondWith(promise) { result = promise; }
+  });
+  assert.match((await result).headers.get("location"), /share_error=multiple/);
+  assert.equal(stored.size, 1);
+});
+
+test("shared content waits for a conversation and does not replace a draft", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.state.currentRoom = null;
+  const id = "12345678-1234-1234-1234-123456789abc";
+  app.context.window.location.href = `https://example.test/?share=${id}`;
+  app.rememberIncomingShare();
+  app.context.window.location.href = "https://example.test/";
+  const form = new FormData();
+  form.append("text", "https://example.test/reel");
+  form.append("url", "https://example.test/reel");
+  form.append("files", new Blob(["photo"], { type: "image/png" }), "photo.png");
+  const response = new Response(form, { headers: { "X-Yanyana-Expires": String(Date.now() + 60000) } });
+  let deleted = false;
+  app.context.caches = { async open() { return {
+    async match() { return response.clone(); },
+    async delete() { deleted = true; return true; }
+  }; } };
+  let releaseMembers;
+  let delayMembers = false;
+  app.state.client.from = (table) => ({
+    select() { return this; }, eq() { return this; }, order() { return this; },
+    async range() { return { data: [], error: null }; },
+    async limit() { return { data: [], error: null }; },
+    then(resolve) {
+      if (table === "room_members" && delayMembers) {
+        delayMembers = false;
+        return new Promise((done) => { releaseMembers = () => done({ data: [], error: null }); }).then(resolve);
+      }
+      return Promise.resolve({ data: [], error: null }).then(resolve);
+    }
+  });
+  await app.loadIncomingShare();
+  assert.equal(app.element("#incoming-share").hidden, false);
+  app.element("#message-input").value = "My draft";
+  await app.selectConversation({ id: "room", chat_type: "direct" });
+  assert.equal(app.element("#message-input").value, "My draft");
+  assert.equal(deleted, false);
+  app.element("#message-input").value = "";
+  delayMembers = true;
+  const opening = app.selectConversation({ id: "room", chat_type: "direct" });
+  await Promise.resolve();
+  app.element("#message-input").value = "Typed while opening";
+  releaseMembers();
+  await opening;
+  assert.equal(app.element("#message-input").value, "Typed while opening");
+  assert.equal(deleted, false);
+  app.element("#message-input").value = "";
+  await app.selectConversation({ id: "room", chat_type: "direct" });
+  assert.equal(app.element("#message-input").value, "https://example.test/reel");
+  assert.equal(app.state.pendingAttachment.kind, "image");
+  assert.equal(deleted, true);
+  assert.equal(app.state.incomingShare, null);
 });
 
 test("push notifications do not reveal message content and open the application", async () => {
