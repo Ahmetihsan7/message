@@ -4,6 +4,8 @@ create table if not exists public.profiles (
   user_id uuid primary key references auth.users(id) on delete cascade,
   username text not null,
   display_name text not null,
+  avatar_preset text not null default 'initial' check (avatar_preset in ('initial', 'smile', 'cool', 'flower', 'cat', 'panda', 'rocket', 'star')),
+  avatar_path text,
   created_at timestamptz not null default now(),
   constraint profiles_username_format check (username ~ '^[a-z0-9_]{3,24}$'),
   constraint profiles_display_name_length check (char_length(btrim(display_name)) between 1 and 32)
@@ -34,6 +36,8 @@ create table if not exists public.room_members (
   room_id uuid not null references public.rooms(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
   display_name text not null check (char_length(btrim(display_name)) between 1 and 32),
+  avatar_preset text not null default 'initial' check (avatar_preset in ('initial', 'smile', 'cool', 'flower', 'cat', 'panda', 'rocket', 'star')),
+  avatar_path text,
   joined_at timestamptz not null default now(),
   primary key (room_id, user_id)
 );
@@ -112,8 +116,9 @@ create policy "Room members can send messages as themselves"
   on public.messages for insert to authenticated
   with check (sender_id = auth.uid() and public.is_room_member(room_id));
 
+drop function if exists public.search_users(text);
 create or replace function public.search_users(p_query text)
-returns table(user_id uuid, username text, display_name text)
+returns table(user_id uuid, username text, display_name text, avatar_preset text, avatar_path text)
 language plpgsql
 stable
 security definer
@@ -130,7 +135,7 @@ begin
   end if;
 
   return query
-    select p.user_id, p.username, p.display_name
+    select p.user_id, p.username, p.display_name, p.avatar_preset, p.avatar_path
     from public.profiles p
     where p.user_id <> auth.uid()
       and p.username like clean_query || '%'

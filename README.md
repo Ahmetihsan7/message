@@ -9,7 +9,7 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 ### 1. Supabase projesi
 
 1. [supabase.com](https://supabase.com) üzerinden bir hesap ve yeni proje oluşturun.
-2. Projede **SQL Editor → New query** sayfasını açın. Sırasıyla `supabase.sql`, `kullanici-adi-gorunumu.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını ayrı sorgularda çalıştırın.
+2. Projede **SQL Editor → New query** sayfasını açın. Sırasıyla `supabase.sql`, `kullanici-adi-gorunumu.sql`, `profil-fotografi-guncelleme.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını ayrı sorgularda çalıştırın.
 3. **Authentication → Providers** bölümünde **Email** sağlayıcısının etkin olduğunu doğrulayın. E-posta doğrulaması açıksa yeni kullanıcıların gelen bağlantıya tıklaması gerekir.
 4. **Authentication → URL Configuration** bölümünde yayınladığınız HTTPS adresini **Site URL** ve izin verilen yönlendirme adreslerine ekleyin.
 5. **Project Settings → API** sayfasından **Project URL** ve **Publishable key** (eski arayüzde `anon`/`anon public`) bilgilerini alın. `service_role` veya `secret` anahtarlarını kullanmayın ya da paylaşmayın.
@@ -33,7 +33,7 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 
 ## Sohbet başlatma
 
-- **Hesap oluştur:** Kullanıcı adı, e-posta ve şifre ile kayıt olun. Sohbetlerde görünen ad yerine kullanıcı adı gösterilir. Kullanıcı adı küçük harf, rakam ve alt çizgiyle 3–24 karakter olabilir.
+- **Hesap oluştur:** Kullanıcı adı, e-posta ve şifre ile kayıt olun. Sohbetlerde kullanıcı adı `@` olmadan gösterilir; `@` yalnızca kullanıcı adı giriş alanında görünür. Kullanıcı adı küçük harf, rakam ve alt çizgiyle 3–24 karakter olabilir.
 - **Özel sohbet:** Sol taraftaki aramada kullanıcı adının en az iki karakterini yazın ve çıkan kişiye dokunun.
 - **Grup sohbeti:** `+` düğmesine dokunun, grup adını yazın, kullanıcıları arayıp seçin ve grubu oluşturun.
 - **Davet kodu:** Grup sohbetinde **Davet et** ile kodu kopyalayın. Davet alan kişi hesabını açtıktan sonra **Davet koduyla gruba katıl** bölümünden katılabilir.
@@ -44,14 +44,15 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 - **Metin seçimi:** Sohbette gönderilmiş mesajların metni seçilmez veya kopyalanmaz; mesaj yazma ve düzenleme alanlarında seçim kullanılabilir.
 - **Bildirimler:** **Ayarlar → Bildirimler** bölümünden her telefonda izni verin. Uygulama ekranda görünürken bildirim gösterilmez; arka planda veya kapalıyken yeni mesaj bildirimleri yalnızca “Yeni mesajın var” yazar. Çıkış yapıldığında o cihazın aboneliği kaldırılır. Bildirim teslimi telefon, tarayıcı, ağ ve servis kotalarına bağlıdır.
 - **Yazım düzeltme:** Mesaj alanı Türkçe otomatik düzeltme ve yazım denetimini destekleyen klavyeleri kullanır. Düzeltmenin çalışması için telefon klavyesinde Türkçe ve otomatik düzeltme açık olmalıdır; davranış klavyeye ve tarayıcıya göre değişebilir.
-- **Görünüm:** Ana menüdeki **Ayarlar** simgesinden hesap bilgilerinizi görebilir, profilinizi, yazı tipini ve boyutunu değiştirebilirsiniz. Sohbetin sağ üstündeki **üç nokta** ile o sohbetin arka planını ve gelen/gönderilen mesaj renklerini ayrı ayrı seçebilirsiniz. Renkler sohbet başına ve yalnızca bu cihazda saklanır.
+- **Profil fotoğrafı:** **Ayarlar → Hesabım** bölümünden hazır resimlerden birini seçebilir veya JPG, PNG ya da WebP fotoğrafınızı (en fazla 5 MB) yükleyebilirsiniz. Fotoğrafınız sohbetlerde görünür ve profil resmi herkese açık depolamada tutulur.
+- **Görünüm:** Ana menüdeki **Ayarlar** simgesinden hesap bilgilerinizi görebilir, kullanıcı adınızı, profil fotoğrafınızı, yazı tipini ve boyutunu değiştirebilirsiniz. Sohbetin sağ üstündeki **üç nokta** ile o sohbetin arka planını ve gelen/gönderilen mesaj renklerini ayrı ayrı seçebilirsiniz. Renkler sohbet başına ve yalnızca bu cihazda saklanır.
 - **Uygulama modu:** Adres çubuğunu gizlemek için Chrome menüsünden **Uygulamayı yükle** seçeneğini kullanın ve yeni Yanyana simgesinden açın. Açılışta mavi gözlü sarışın genç sağdan gelip telefonu kulağına götürür; siyah saçlı arkadaşı soldan gelip yanında, aralarında boşluk kalacak şekilde durur. Ana ekrana eklenmiş bir tarayıcı kısayolu adres çubuğunu göstermeye devam edebilir.
 - **Fotoğraf, video ve ses:** Galeri düğmesiyle fotoğraf veya video seçin; kamera düğmesi fotoğraf, video kamerası düğmesi video çeker. Videoyu gönderimden önce önizleyebilir, sohbette oynatıp duraklatabilirsiniz. Fotoğrafı açmak için dokunun; + ve − ile yakınlaştırın veya uzaklaştırın. Gönderilmiş fotoğraf veya videoya basılı tutup **Galeriye kaydet** seçeneğini kullanın. Mikrofona dokunarak kayıt başlatıp aynı düğmeyle bitirin. Dosya başına sınır fotoğraf ve seste 10 MB, videoda 50 MB; ses kaydı başına sınır 2 dakikadır. Kamera ve mikrofon için cihaz izni gerekebilir.
 - **Fotoğraf düzenleme:** Bir fotoğraf seçtikten sonra önizlemedeki **Düzenle** düğmesiyle renkli kalemle çizim yapabilir, hazır veya klavyeden seçtiğiniz emojileri fotoğrafa dokunarak ekleyebilir ve son işlemi geri alabilirsiniz. **Hazır** değişiklikleri gönderilecek fotoğrafa uygular; **Vazgeç** önceki fotoğrafı korur. Düzenlenen fotoğraflar en fazla 2048 piksele küçültülür; GIF düzenlenirse yalnızca ilk karesi gönderilir.
 
 ## Mevcut uygulamayı güncelleme
 
-1. Supabase SQL Editor'de `kullanici-adi-gorunumu.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını sırasıyla çalıştırın. Kullanıcı adı güncellemesi mevcut sohbet adlarını da eşitler; medya güncellemesi video mesajlarını ve en fazla 50 MB dosya yüklemesini etkinleştirir. Daha önce uygulanmışlarsa tekrar çalıştırılabilir. Bildirimler için yukarıdaki Edge Function kurulumu da gereklidir.
+1. Supabase SQL Editor'de `kullanici-adi-gorunumu.sql`, `profil-fotografi-guncelleme.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını sırasıyla çalıştırın. Kullanıcı adı güncellemesi mevcut sohbet adlarını da eşitler; profil fotoğrafı güncellemesi avatar seçeneklerini ve depolamayı ekler; medya güncellemesi video mesajlarını ve en fazla 50 MB dosya yüklemesini etkinleştirir. Daha önce uygulanmışlarsa tekrar çalıştırılabilir. Bildirimler için yukarıdaki Edge Function kurulumu da gereklidir.
 2. Güncellenmiş uygulama dosyalarını Vercel'e bağlı GitHub deposuna gönderin. Vercel yeni sürümü otomatik yayınlar.
 3. Uygulama açılışta yeni sürümü kontrol eder. Yeni sürüm hazırsa **Güncelle** düğmesine basın; uygulama yeniden açılır. İnternet veya indirme hatasında bağlantıyı kontrol edip **Tekrar dene** seçeneğini kullanın. Uygulama arka plandan döndüğünde de güncellemeleri kontrol eder; gönderilmemiş taslak veya devam eden işlem varsa güncellemeyi bunlar tamamlanana kadar erteler.
 
@@ -59,7 +60,8 @@ Yeni bir istemci sürümü yayınlarken `sw.js` içindeki `CACHE_NAME` sürümü
 
 ## Gizlilik ve sınırlar
 
-- Supabase veritabanı kuralları yalnızca sohbet üyelerinin o odanın mesajlarını görmesine izin verir. Kullanıcı araması yalnızca kullanıcı adını ve görünen adı döndürür; e-posta adresleri aranamaz.
+- Supabase veritabanı kuralları yalnızca sohbet üyelerinin o odanın mesajlarını görmesine izin verir. Kullanıcı araması kullanıcı adını ve profil resmi bilgisini döndürür; e-posta adresleri aranamaz.
+- Profil fotoğrafları herkese açık `yanyana-avatars` depolama alanında tutulur; fotoğraf bağlantısını bilen herkes görüntüleyebilir. Özel veya hassas fotoğraf yüklemeyin.
 - Mesajlar uçtan uca şifrelenmez; Supabase proje veritabanında saklanır. Hassas bilgi göndermeyin.
 - Fotoğraf, video ve sesler özel Supabase Storage alanında saklanır; sohbet üyeleri erişebilir. Kullanıcıların cihazlarına iletilen kısa süreli dosya bağlantıları süreleri dolana kadar bağlantıyı bilen kişilerce kullanılabilir. Dosyalar otomatik silinmez ve Supabase depolama/aktarım kotasını kullanır.
 - Mesaj göndermek ve yeni sohbetleri görmek için internet gerekir.

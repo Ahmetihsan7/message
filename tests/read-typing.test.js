@@ -88,7 +88,7 @@ function createApp(serviceWorker = null) {
     addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply,
     enableNotifications, disableNotifications, startMessageEdit, applyMessageUpdate, buildMessageElement,
     selectPhotoEmoji, startApp, showView, openRoom, loadRoomAppearance, saveRoomColor, colorText, saveMediaToGallery,
-    saveProfile, updateProfileHeader, searchUsers, messageAuthor,
+    saveProfile, updateProfileHeader, searchUsers, messageAuthor, chooseAvatarPreset, uploadProfileAvatar,
     loadAppearance, bootApp, checkUpdatesOnResume, scheduleDeferredUpdate
   };`, context);
   return { ...context.testApi, document, element, context, createdElements };
@@ -224,8 +224,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v28"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v29"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -250,7 +250,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -355,11 +355,11 @@ test("profiles and chat identity use usernames instead of display names", async 
   assert.equal(savedProfile.display_name, "ahmet_7");
   app.state.profile = { username: "ahmet_7" };
   app.updateProfileHeader();
-  assert.equal(app.element("#profile-display-name").textContent, "@ahmet_7");
+  assert.equal(app.element("#profile-display-name").textContent, "ahmet_7");
   assert.equal(app.element("#profile-avatar").textContent, "A");
   app.state.user = { id: "sender" };
   app.state.members.set("friend", { display_name: "friend_user" });
-  assert.equal(app.messageAuthor({ sender_id: "friend" }), "@friend_user");
+  assert.equal(app.messageAuthor({ sender_id: "friend" }), "friend_user");
 });
 
 test("user search displays only usernames", async () => {
@@ -372,8 +372,48 @@ test("user search displays only usernames", async () => {
   const button = app.element("#search-results").children[0];
   const copy = button.children[1];
   assert.equal(copy.children.length, 1);
-  assert.equal(copy.children[0].textContent, "@friend_user");
+  assert.equal(copy.children[0].textContent, "friend_user");
   assert.equal(button.children[0].textContent, "F");
+});
+
+test("profile avatars can use a preset or a validated uploaded photo", async () => {
+  const app = createApp();
+  app.state.user = { id: "sender" };
+  app.state.profile = { user_id: "sender", username: "sender", avatar_preset: "initial", avatar_path: null };
+  let savedAvatar;
+  const uploaded = [];
+  app.state.client = {
+    from: () => ({
+      update(value) { savedAvatar = value; return this; },
+      eq() { return this; },
+      select() { return this; },
+      single: async () => ({ data: { ...app.state.profile, ...savedAvatar }, error: null })
+    }),
+    storage: {
+      from(bucket) {
+        assert.equal(bucket, "yanyana-avatars");
+        return {
+          async upload(path, file, options) { uploaded.push({ path, file, options }); return { error: null }; },
+          async remove() { return { error: null }; },
+          getPublicUrl(path) { return { data: { publicUrl: `https://example.test/${path}` } }; }
+        };
+      }
+    }
+  };
+  await app.chooseAvatarPreset("cat");
+  assert.equal(savedAvatar.avatar_preset, "cat");
+  assert.equal(savedAvatar.avatar_path, null);
+  assert.equal(app.element("#settings-avatar").textContent, "🐱");
+  await app.uploadProfileAvatar(new Blob(["photo"], { type: "image/png" }));
+  assert.equal(uploaded.length, 1);
+  assert.match(uploaded[0].path, /^sender\/test-file\.png$/);
+  assert.equal(uploaded[0].options.contentType, "image/png");
+  assert.equal(app.state.profile.avatar_path, uploaded[0].path);
+  await assert.rejects(app.uploadProfileAvatar(new Blob(["bad"], { type: "image/svg+xml" })), /JPG, PNG/);
+  await assert.rejects(
+    app.uploadProfileAvatar(new Blob([Buffer.alloc(5 * 1024 * 1024 + 1)], { type: "image/png" })),
+    /5 MB/
+  );
 });
 
 test("startup still shows setup when no connection is configured", async () => {
@@ -992,9 +1032,8 @@ test("settings show account details and retain font preference", () => {
   app.state.user.email = "test@example.com";
   app.state.profile = { display_name: "Test", username: "test" };
   app.element("#settings-button").click();
-  assert.equal(app.element("#settings-name").textContent, "@test");
+  assert.equal(app.element("#settings-name").textContent, "test");
   assert.equal(app.element("#settings-email").textContent, "test@example.com");
-  assert.equal(app.element("#settings-username").textContent, "@test");
   app.element("#font-family").value = "serif";
   app.element("#font-size").value = "130";
   app.element("#font-family").listeners.change();
@@ -1060,7 +1099,7 @@ test("opening home and a loaded conversation does not focus a text field", async
   await app.openRoom({ id: "room", chat_type: "direct" });
   assert.equal(focused, false);
   assert.equal(app.state.currentRoom.id, "room");
-  assert.equal(app.element("#chat-name").textContent, "@friend_user");
+  assert.equal(app.element("#chat-name").textContent, "friend_user");
 });
 
 test("attachments reject unsupported, empty and oversized files", () => {

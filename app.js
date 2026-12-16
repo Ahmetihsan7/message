@@ -5,13 +5,26 @@ const APPEARANCE_KEY = "yanyana.appearance";
 const ROOM_APPEARANCE_KEY = "yanyana.room-appearance";
 const USERNAME_PATTERN = /^[a-z0-9_]{3,24}$/;
 const MEDIA_BUCKET = "yanyana-chat-media";
+const AVATAR_BUCKET = "yanyana-avatars";
 const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 const MAX_RECORDING_SECONDS = 120;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const AVATAR_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/3gpp"]);
 const AUDIO_TYPES = new Set(["audio/webm", "audio/ogg", "audio/mp4"]);
 const BACKGROUNDS = new Set(["#fdfdff", "#f3edff", "#e7f5ef", "#eaf3ff", "#fff1ed", "#fff7df"]);
+const AVATAR_PRESETS = Object.freeze({
+  initial: "",
+  smile: "😊",
+  cool: "😎",
+  flower: "🌸",
+  cat: "🐱",
+  panda: "🐼",
+  rocket: "🚀",
+  star: "🌟"
+});
 const FONT_FAMILIES = {
   default: 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
   rounded: 'ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif',
@@ -67,6 +80,7 @@ const state = {
   recordingTimer: null,
   recordingGeneration: 0,
   isSending: false,
+  avatarSaving: false,
   inboxSubscription: null,
   selectedUsers: new Map(),
   groupMode: false,
@@ -148,10 +162,31 @@ function usernameValue(value) {
   return value.trim().replace(/^@/, "").toLowerCase();
 }
 
-function createAvatar(label, className) {
+function setAvatarContent(avatar, label, profile) {
+  const preset = Object.hasOwn(AVATAR_PRESETS, profile?.avatar_preset)
+    ? profile.avatar_preset
+    : "initial";
+  avatar.dataset.avatarPreset = profile?.avatar_path ? "photo" : preset;
+  avatar.replaceChildren();
+  if (profile?.avatar_path) {
+    const image = document.createElement("img");
+    image.alt = "";
+    image.src = state.client.storage.from(AVATAR_BUCKET).getPublicUrl(profile.avatar_path).data.publicUrl;
+    image.addEventListener("error", () => {
+      avatar.dataset.avatarPreset = preset;
+      avatar.replaceChildren();
+      avatar.textContent = AVATAR_PRESETS[preset] || (label || "Y").trim().charAt(0).toLocaleUpperCase("tr-TR");
+    }, { once: true });
+    avatar.append(image);
+    return;
+  }
+  avatar.textContent = AVATAR_PRESETS[preset] || (label || "Y").trim().charAt(0).toLocaleUpperCase("tr-TR");
+}
+
+function createAvatar(label, className, profile = null) {
   const avatar = document.createElement("div");
   avatar.className = className;
-  avatar.textContent = (label || "Y").trim().charAt(0).toLocaleUpperCase("tr-TR");
+  setAvatarContent(avatar, label, profile);
   return avatar;
 }
 
@@ -283,7 +318,7 @@ async function connectToSupabase(config) {
 async function enterApp() {
   const { data: profile, error } = await state.client
     .from("profiles")
-    .select("user_id, username")
+    .select("user_id, username, avatar_preset, avatar_path")
     .eq("user_id", state.user.id)
     .maybeSingle();
   if (error) throw error;
@@ -421,15 +456,111 @@ async function saveProfile(username) {
   const { data, error } = await state.client
     .from("profiles")
     .upsert(profile, { onConflict: "user_id" })
-    .select("user_id, username")
+    .select("user_id, username, avatar_preset, avatar_path")
     .single();
   if (error) throw error;
   return data;
 }
 
 function updateProfileHeader() {
-  document.querySelector("#profile-display-name").textContent = `@${state.profile.username}`;
-  document.querySelector("#profile-avatar").textContent = state.profile.username.charAt(0).toLocaleUpperCase("tr-TR");
+  document.querySelector("#profile-display-name").textContent = state.profile.username;
+  setAvatarContent(document.querySelector("#profile-avatar"), state.profile.username, state.profile);
+  setAvatarContent(document.querySelector("#settings-avatar"), state.profile.username, state.profile);
+  updateAvatarControls();
+}
+
+function updateAvatarControls() {
+  const selectedPreset = state.profile?.avatar_path ? null : state.profile?.avatar_preset || "initial";
+  document.querySelectorAll("[data-avatar-preset]").forEach((button) => {
+    button.disabled = state.avatarSaving;
+    button.setAttribute("aria-pressed", String(button.dataset.avatarPreset === selectedPreset));
+  });
+  document.querySelector("#avatar-photo-input").disabled = state.avatarSaving;
+  document.querySelector('label[for="avatar-photo-input"]').classList.toggle("is-disabled", state.avatarSaving);
+}
+
+async function saveProfileAvatar(preset, path) {
+  const { data, error } = await state.client.from("profiles")
+    .update({ avatar_preset: preset, avatar_path: path })
+    .eq("user_id", state.user.id)
+    .select("user_id, username, avatar_preset, avatar_path")
+    .single();
+  if (error) throw error;
+  if (!data) throw new Error("Profil fotoğrafı güncellenemedi.");
+  state.profile = data;
+  const member = state.members.get(state.user.id);
+  if (member) Object.assign(member, { avatar_preset: data.avatar_preset, avatar_path: data.avatar_path });
+  updateProfileHeader();
+}
+
+async function removePreviousAvatar(path) {
+  if (!path) return;
+  try {
+    const { error } = await state.client.storage.from(AVATAR_BUCKET).remove([path]);
+    if (error) throw error;
+  } catch (error) {
+    showNotice("avatar-error", `Fotoğraf güncellendi ancak eski fotoğraf silinemedi: ${displayError(error)}`);
+  }
+}
+
+async function chooseAvatarPreset(preset) {
+  if (!Object.hasOwn(AVATAR_PRESETS, preset)) throw new Error("Seçilen profil resmi kullanılamıyor.");
+  if (state.avatarSaving) return;
+  const previousPath = state.profile.avatar_path;
+  state.avatarSaving = true;
+  clearNotice("avatar-error");
+  updateAvatarControls();
+  try {
+    await saveProfileAvatar(preset, null);
+    await removePreviousAvatar(previousPath);
+    if (!document.querySelector("#avatar-error").hidden) return;
+    showToast("Profil resmin güncellendi.");
+  } catch (error) {
+    showNotice("avatar-error", `Profil resmi kaydedilemedi: ${displayError(error)}`);
+  } finally {
+    state.avatarSaving = false;
+    updateAvatarControls();
+  }
+}
+
+async function uploadProfileAvatar(file) {
+  const mime = file.type.split(";")[0].toLowerCase();
+  if (!AVATAR_TYPES.has(mime)) throw new Error("JPG, PNG veya WebP fotoğrafı seçin.");
+  if (!file.size) throw new Error("Seçilen fotoğraf boş.");
+  if (file.size > MAX_AVATAR_BYTES) throw new Error("Profil fotoğrafı 5 MB'dan küçük olmalı.");
+  if (state.avatarSaving) return;
+
+  const extension = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[mime];
+  const path = `${state.user.id}/${crypto.randomUUID()}.${extension}`;
+  const previousPath = state.profile.avatar_path;
+  state.avatarSaving = true;
+  clearNotice("avatar-error");
+  updateAvatarControls();
+  let uploaded = false;
+  try {
+    const { error: uploadError } = await state.client.storage.from(AVATAR_BUCKET).upload(path, file, {
+      cacheControl: "3600",
+      contentType: mime,
+      upsert: false
+    });
+    if (uploadError) throw uploadError;
+    uploaded = true;
+    await saveProfileAvatar("initial", path);
+    await removePreviousAvatar(previousPath);
+  } catch (error) {
+    if (uploaded) {
+      const { error: cleanupError } = await state.client.storage.from(AVATAR_BUCKET).remove([path]);
+      if (cleanupError) {
+        throw new Error(`${displayError(error)} Fotoğraf yüklemesi temizlenemedi: ${displayError(cleanupError)}`);
+      }
+    }
+    throw error;
+  } finally {
+    state.avatarSaving = false;
+    updateAvatarControls();
+  }
+  if (!document.querySelector("#avatar-error").hidden) return;
+  showToast("Profil fotoğrafın güncellendi.");
 }
 
 async function openReferralChat() {
@@ -475,7 +606,7 @@ async function loadConversations() {
   const roomIds = memberships.map((membership) => membership.room_id);
   const [roomsResult, membersResult, messagesResult] = await Promise.all([
     state.client.from("rooms").select("id, chat_type, name, invite_code, created_at").in("id", roomIds),
-    state.client.from("room_members").select("room_id, user_id, display_name").in("room_id", roomIds),
+    state.client.from("room_members").select("room_id, user_id, display_name, avatar_preset, avatar_path").in("room_id", roomIds),
     state.client.from("messages").select("room_id, body, created_at").in("room_id", roomIds).order("created_at", { ascending: false }).limit(500)
   ]);
   if (roomsResult.error) throw roomsResult.error;
@@ -522,7 +653,7 @@ async function loadConversations() {
     const otherMembers = members.filter((member) => member.user_id !== state.user.id);
     const title = room.chat_type === "group"
       ? (room.name || "Grup sohbeti")
-      : (otherMembers[0]?.display_name ? `@${otherMembers[0].display_name}` : "Özel sohbet");
+      : (otherMembers[0]?.display_name || "Özel sohbet");
     const latestMessage = latestMessageByRoom.get(room.id);
     const preview = latestMessage
       ? `${latestMessage.sender_id === state.user.id ? "Sen: " : ""}${latestMessage.body}`
@@ -530,7 +661,11 @@ async function loadConversations() {
     const button = document.createElement("button");
     button.className = `conversation-item${state.currentRoom?.id === room.id ? " selected" : ""}`;
     button.type = "button";
-    button.append(createAvatar(title, `avatar conversation-avatar${room.chat_type === "group" ? " group-avatar" : ""}`));
+    button.append(createAvatar(
+      title,
+      `avatar conversation-avatar${room.chat_type === "group" ? " group-avatar" : ""}`,
+      room.chat_type === "direct" ? otherMembers[0] : null
+    ));
     const copy = document.createElement("span");
     copy.className = "conversation-copy";
     const name = document.createElement("strong");
@@ -568,11 +703,11 @@ async function searchUsers(query) {
     button.className = "search-person";
     button.type = "button";
     button.setAttribute("role", "listitem");
-    button.append(createAvatar(person.username, "avatar search-avatar"));
+    button.append(createAvatar(person.username, "avatar search-avatar", person));
     const copy = document.createElement("span");
     copy.className = "search-person-copy";
     const name = document.createElement("strong");
-    name.textContent = `@${person.username}`;
+    name.textContent = person.username;
     copy.append(name);
     const action = document.createElement("span");
     action.className = "search-person-action";
@@ -603,10 +738,10 @@ function renderSelectedUsers() {
   state.selectedUsers.forEach((person) => {
     const chip = document.createElement("span");
     chip.className = "selected-chip";
-    chip.textContent = `@${person.username}`;
+    chip.textContent = person.username;
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.setAttribute("aria-label", `@${person.username} kişisini gruptan çıkar`);
+    remove.setAttribute("aria-label", `${person.username} kişisini gruptan çıkar`);
     remove.textContent = "×";
     remove.addEventListener("click", () => {
       state.selectedUsers.delete(person.user_id);
@@ -782,7 +917,7 @@ function updateTypingIndicator() {
   }
   const indicator = document.querySelector("#typing-indicator");
   const names = Array.from(state.typingUsers.keys())
-    .map((userId) => state.members.get(userId)?.display_name ? `@${state.members.get(userId).display_name}` : "Birisi");
+    .map((userId) => state.members.get(userId)?.display_name || "Birisi");
   indicator.hidden = names.length === 0;
   indicator.textContent = names.length === 1 ? `${names[0]} yazıyor…` : `${names.length} kişi yazıyor…`;
   window.clearTimeout(state.typingExpiryTimer);
@@ -1405,9 +1540,7 @@ function messageSummary(message) {
 function messageAuthor(message) {
   return message.sender_id === state.user.id
     ? "Sen"
-    : (state.members.get(message.sender_id)?.display_name
-      ? `@${state.members.get(message.sender_id).display_name}`
-      : "Katılımcı");
+    : (state.members.get(message.sender_id)?.display_name || "Katılımcı");
 }
 
 function findReplyMessage(id) {
@@ -1700,10 +1833,15 @@ function buildMessageElement(message) {
   wrapper.className = `message${message.sender_id === state.user.id ? " mine" : " incoming"}`;
   wrapper.dataset.messageId = message.id;
   if (state.currentRoom?.chat_type === "group" && message.sender_id !== state.user.id) {
-    const author = document.createElement("span");
+    const author = document.createElement("div");
     author.className = "message-author";
-    const username = state.members.get(message.sender_id)?.display_name;
-    author.textContent = username ? `@${username}` : "Katılımcı";
+    author.dataset.userId = message.sender_id;
+    const member = state.members.get(message.sender_id);
+    const username = member?.display_name || "Katılımcı";
+    author.append(createAvatar(username, "avatar message-avatar", member));
+    const label = document.createElement("span");
+    label.textContent = username;
+    author.append(label);
     wrapper.append(author);
   }
   const bubble = document.createElement("div");
@@ -1840,7 +1978,7 @@ async function openRoom(room) {
 
   const { data: members, error: membersError } = await state.client
     .from("room_members")
-    .select("user_id, display_name, joined_at")
+    .select("user_id, display_name, avatar_preset, avatar_path, joined_at")
     .eq("room_id", room.id);
   if (state.currentRoom?.id !== room.id) return;
   if (membersError) {
@@ -1851,8 +1989,13 @@ async function openRoom(room) {
   const others = members.filter((member) => member.user_id !== state.user.id);
   const title = room.chat_type === "group"
     ? (room.name || "Grup sohbeti")
-    : (others[0]?.display_name ? `@${others[0].display_name}` : "Özel sohbet");
+    : (others[0]?.display_name || "Özel sohbet");
   document.querySelector("#chat-name").textContent = title;
+  setAvatarContent(
+    document.querySelector("#chat-avatar"),
+    title,
+    room.chat_type === "direct" ? others[0] : null
+  );
   document.querySelector("#chat-subtitle").textContent = room.chat_type === "group"
     ? `${members.length} kişi`
     : (others.length ? "Özel sohbet" : "Sohbet");
@@ -2004,13 +2147,30 @@ function subscribeToInbox() {
       updateTypingIndicator();
     })
     .on("postgres_changes", {
-      event: "INSERT",
+      event: "*",
       schema: "public",
       table: "room_members"
     }, (payload) => {
-      if (state.currentRoom?.id !== payload.new.room_id) return;
-      state.members.set(payload.new.user_id, payload.new);
+      const member = payload.new;
+      if (!member || state.currentRoom?.id !== member.room_id) return;
+      state.members.set(member.user_id, member);
+      const others = [...state.members.values()].filter((item) => item.user_id !== state.user.id);
+      if (state.currentRoom.chat_type === "direct") {
+        const other = others[0];
+        const title = other?.display_name || "Özel sohbet";
+        document.querySelector("#chat-name").textContent = title;
+        setAvatarContent(document.querySelector("#chat-avatar"), title, other);
+      } else {
+        document.querySelectorAll(".message-author").forEach((author) => {
+          if (author.dataset.userId !== member.user_id) return;
+          const label = member.display_name || "Katılımcı";
+          setAvatarContent(author.children[0], label, member);
+          author.children[1].textContent = label;
+        });
+      }
+      updateTypingIndicator();
       updateReadIndicators();
+      loadConversations().catch((error) => showNotice("home-error", displayError(error)));
     })
     .subscribe((status) => {
       if (status === "CHANNEL_ERROR") {
@@ -2043,7 +2203,7 @@ async function shareAppInvite() {
   inviteUrl.searchParams.set("ref", state.profile.username);
   const shareData = {
     title: "Yanyana'da sohbete katıl",
-    text: `@${state.profile.username} seni Yanyana'da sohbete davet ediyor.`,
+    text: `${state.profile.username} seni Yanyana'da sohbete davet ediyor.`,
     url: inviteUrl.href
   };
   try {
@@ -2282,14 +2442,30 @@ document.querySelector("#install-button").addEventListener("click", async () => 
 });
 document.querySelector("#settings-button").addEventListener("click", () => {
   if (!state.profile || !state.user) return;
-  document.querySelector("#settings-avatar").textContent = state.profile.username.charAt(0).toLocaleUpperCase("tr-TR");
-  document.querySelector("#settings-name").textContent = `@${state.profile.username}`;
-  document.querySelector("#settings-username").textContent = `@${state.profile.username}`;
+  setAvatarContent(document.querySelector("#settings-avatar"), state.profile.username, state.profile);
+  document.querySelector("#settings-name").textContent = state.profile.username;
   document.querySelector("#settings-email").textContent = state.user.email || "E-posta bulunamadı";
   clearNotice("settings-error");
+  clearNotice("avatar-error");
   clearNotice("application-error");
+  updateAvatarControls();
   refreshInstallStatus();
   document.querySelector("#settings-dialog").showModal();
+});
+document.querySelectorAll("[data-avatar-preset]").forEach((button) => {
+  button.addEventListener("click", () => chooseAvatarPreset(button.dataset.avatarPreset));
+});
+document.querySelector("#avatar-photo-input").addEventListener("change", async (event) => {
+  const input = event.currentTarget;
+  const file = input.files[0];
+  if (!file) return;
+  try {
+    await uploadProfileAvatar(file);
+  } catch (error) {
+    showNotice("avatar-error", `Profil fotoğrafı yüklenemedi: ${displayError(error)}`);
+  } finally {
+    input.value = "";
+  }
 });
 document.querySelector("#settings-close").addEventListener("click", () => {
   document.querySelector("#settings-dialog").close();

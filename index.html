@@ -265,7 +265,25 @@
       </header>
       <section class="settings-card">
         <h3>Hesabım</h3>
-        <div class="settings-account"><div id="settings-avatar" class="avatar avatar-large">Y</div><div><strong id="settings-name"></strong><span id="settings-username"></span></div></div>
+        <div class="settings-account"><div id="settings-avatar" class="avatar avatar-large">Y</div><div><strong id="settings-name"></strong></div></div>
+        <div class="avatar-picker">
+          <strong>Profil fotoğrafı</strong>
+          <div class="avatar-presets" role="group" aria-label="Hazır profil fotoğrafları">
+            <button class="avatar-preset-button" type="button" data-avatar-preset="initial" aria-label="Baş harfini kullan" aria-pressed="false">A</button>
+            <button class="avatar-preset-button" type="button" data-avatar-preset="smile" aria-label="Gülümseme" aria-pressed="false">😊</button>
+            <button class="avatar-preset-button" type="button" data-avatar-preset="cool" aria-label="Gözlüklü yüz" aria-pressed="false">😎</button>
+            <button class="avatar-preset-button" type="button" data-avatar-preset="flower" aria-label="Çiçek" aria-pressed="false">🌸</button>
+            <button class="avatar-preset-button" type="button" data-avatar-preset="cat" aria-label="Kedi" aria-pressed="false">🐱</button>
+            <button class="avatar-preset-button" type="button" data-avatar-preset="panda" aria-label="Panda" aria-pressed="false">🐼</button>
+            <button class="avatar-preset-button" type="button" data-avatar-preset="rocket" aria-label="Roket" aria-pressed="false">🚀</button>
+            <button class="avatar-preset-button" type="button" data-avatar-preset="star" aria-label="Yıldız" aria-pressed="false">🌟</button>
+          </div>
+          <label class="button button-secondary avatar-upload-label" for="avatar-photo-input">Kendi fotoğrafını seç</label>
+          <input id="avatar-photo-input" class="sr-only" type="file" accept="image/jpeg,image/png,image/webp">
+          <p class="field-hint">JPG, PNG veya WebP · en fazla 5 MB</p>
+          <p class="field-hint">Profil fotoğrafın herkese açık olur; özel fotoğraf yükleme.</p>
+          <p id="avatar-error" class="notice notice-error" role="alert" hidden></p>
+        </div>
         <div class="settings-detail"><span>E-posta</span><strong id="settings-email"></strong></div>
         <button id="edit-profile-button" class="settings-link" type="button">Profili düzenle <span aria-hidden="true">→</span></button>
       </section>
