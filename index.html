@@ -187,8 +187,24 @@
                 <p id="chat-subtitle"> </p>
               </div>
               <button id="share-invite" class="share-button" type="button" hidden>＋ Davet et</button>
+              <button id="message-search-button" class="icon-button" type="button" aria-label="Sohbette ara" title="Sohbette ara" aria-controls="message-search-bar" aria-expanded="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
+              </button>
               <button id="chat-settings-button" class="icon-button chat-menu-button" type="button" aria-label="Sohbet ayarları" title="Sohbet ayarları">⋮</button>
             </header>
+            <div id="message-search-bar" class="message-search-bar" role="search" hidden>
+              <form id="message-search-form" class="message-search-form" autocomplete="off">
+                <label class="sr-only" for="message-search-input">Bu sohbette mesaj ara</label>
+                <input id="message-search-input" type="search" name="chat-message-search" placeholder="Bu sohbette ara" autocomplete="off">
+                <button class="message-search-submit" type="submit" aria-label="Ara" title="Ara">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
+                </button>
+              </form>
+              <span id="message-search-count" class="message-search-count" role="status">Kelime yaz</span>
+              <button id="message-search-prev" class="message-search-nav" type="button" aria-label="Önceki eşleşme" title="Önceki eşleşme" disabled>↑</button>
+              <button id="message-search-next" class="message-search-nav" type="button" aria-label="Sonraki eşleşme" title="Sonraki eşleşme" disabled>↓</button>
+              <button id="message-search-close" class="message-search-close" type="button" aria-label="Aramayı kapat" title="Aramayı kapat">×</button>
+            </div>
             <div id="chat-error" class="notice notice-error chat-notice" role="alert" hidden></div>
             <div id="messages" class="messages" aria-live="polite" aria-label="Mesajlar"></div>
             <p id="typing-indicator" class="typing-indicator" role="status" hidden></p>
@@ -346,13 +362,13 @@
       </section>
     </dialog>
     <dialog id="edit-message-dialog" class="edit-message-dialog" aria-labelledby="edit-message-title">
-      <form id="edit-message-form">
+      <form id="edit-message-form" autocomplete="off">
         <div class="edit-message-heading">
           <div><h2 id="edit-message-title">Mesajı düzenle</h2><p>Değişikliklerini kaydet.</p></div>
           <button id="edit-message-close" type="button" aria-label="Düzenlemeyi kapat">×</button>
         </div>
         <label class="sr-only" for="edit-message-input">Mesaj metni</label>
-        <textarea id="edit-message-input" rows="4" maxlength="4000" lang="tr" spellcheck="true" autocorrect="on" autocapitalize="sentences" required></textarea>
+        <textarea id="edit-message-input" name="edited-message" autocomplete="off" rows="4" maxlength="4000" lang="tr" spellcheck="true" autocorrect="on" autocapitalize="sentences" required></textarea>
         <p id="edit-message-error" class="notice notice-error" role="alert" hidden></p>
         <div class="edit-message-actions">
           <button id="edit-message-cancel" class="button" type="button">Vazgeç</button>

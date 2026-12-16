@@ -142,6 +142,12 @@ const state = {
   groupMode: false,
   searchTimer: null,
   searchSequence: 0,
+  messageSearchTimer: null,
+  messageSearchSequence: 0,
+  messageSearchQuery: "",
+  messageSearchMatches: [],
+  messageSearchIndex: -1,
+  messageSearchRoomId: null,
   referralHandled: false,
   toastTimer: null
 };
@@ -1734,6 +1740,9 @@ function applyMessageUpdate(update) {
     state.replyTarget = message || update;
     document.querySelector("#reply-preview-text").textContent = messageSummary(state.replyTarget);
   }
+  if (state.messageSearchQuery && state.messageSearchMatches.some((item) => item.id === update.id)) {
+    scheduleMessageSearch();
+  }
 }
 
 document.querySelector("#edit-message-close").addEventListener("click", () => {
@@ -2047,6 +2056,182 @@ function buildMessageElement(message) {
   return wrapper;
 }
 
+function escapeMessageSearchTerm(term) {
+  return term.replace(/[\\%_]/g, "\\$&");
+}
+
+async function fetchMessageSearchMatches(roomId, term) {
+  const pageSize = 500;
+  const pattern = `%${escapeMessageSearchTerm(term)}%`;
+  const matches = [];
+  let offset = 0;
+  let total = null;
+  while (true) {
+    const selection = offset === 0 ? { count: "exact" } : undefined;
+    const { data, error, count } = await state.client.from("messages")
+      .select("id, room_id, sender_id, body, created_at, message_kind, attachment_path, attachment_mime, reply_to_id, edited_at", selection)
+      .eq("room_id", roomId)
+      .ilike("body", pattern)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new Error("Mesaj arama sonucu geçersiz.");
+    if (typeof count === "number") total = count;
+    matches.push(...data);
+    offset += data.length;
+    if (!data.length || (total !== null && offset >= total) || data.length < pageSize) break;
+  }
+  return matches;
+}
+
+function updateMessageSearchCount(message) {
+  const count = document.querySelector("#message-search-count");
+  const previous = document.querySelector("#message-search-prev");
+  const next = document.querySelector("#message-search-next");
+  const total = state.messageSearchMatches.length;
+  count.textContent = message || (total
+    ? `${state.messageSearchIndex + 1} / ${total} sonuç`
+    : state.messageSearchQuery ? "0 sonuç" : "Kelime yaz");
+  previous.disabled = total < 2 || state.messageSearchIndex <= 0;
+  next.disabled = total < 2 || state.messageSearchIndex < 0 || state.messageSearchIndex >= total - 1;
+}
+
+function clearMessageSearchHighlights() {
+  document.querySelectorAll("#messages .message-search-current").forEach((element) => {
+    element.classList.remove("message-search-current");
+  });
+  document.querySelectorAll("#messages .message-body").forEach((body) => {
+    body.textContent = body.textContent;
+  });
+}
+
+function applyMessageSearchHighlights() {
+  if (!state.messageSearchQuery || !state.messageSearchMatches.length) return;
+  clearMessageSearchHighlights();
+  const matchingIds = new Set(state.messageSearchMatches.map((message) => message.id));
+  const needle = state.messageSearchQuery.toLocaleLowerCase("tr");
+  document.querySelectorAll("#messages .message").forEach((element) => {
+    if (!matchingIds.has(element.dataset.messageId)) return;
+    const body = element.querySelector(".message-body");
+    if (!body) return;
+    const text = body.textContent || "";
+    const searchableText = text.toLocaleLowerCase("tr");
+    const parts = [];
+    let cursor = 0;
+    let matchIndex = searchableText.indexOf(needle);
+    while (matchIndex !== -1) {
+      parts.push(document.createTextNode(text.slice(cursor, matchIndex)));
+      const mark = document.createElement("mark");
+      mark.className = "message-search-hit";
+      mark.textContent = text.slice(matchIndex, matchIndex + needle.length);
+      parts.push(mark);
+      cursor = matchIndex + needle.length;
+      matchIndex = searchableText.indexOf(needle, cursor);
+    }
+    if (!parts.length) return;
+    parts.push(document.createTextNode(text.slice(cursor)));
+    body.replaceChildren(...parts);
+  });
+}
+
+function navigateToMessageSearchResult(index) {
+  const message = state.messageSearchMatches[index];
+  if (!message || state.currentRoom?.id !== state.messageSearchRoomId) return;
+  state.messageSearchIndex = index;
+  if (!state.messages.some((item) => item.id === message.id)) {
+    state.messages.push(message);
+    state.messages.sort((left, right) => {
+      const dateOrder = Date.parse(left.created_at) - Date.parse(right.created_at);
+      return dateOrder || String(left.id).localeCompare(String(right.id));
+    });
+    renderMessages();
+  } else {
+    applyMessageSearchHighlights();
+  }
+  document.querySelectorAll("#messages .message-search-current").forEach((element) => {
+    element.classList.remove("message-search-current");
+  });
+  let target = null;
+  document.querySelectorAll("#messages .message").forEach((element) => {
+    if (element.dataset.messageId === message.id) target = element;
+  });
+  if (target) {
+    target.classList.add("message-search-current");
+    target.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  updateMessageSearchCount();
+}
+
+async function searchMessages(query) {
+  const term = String(query || "").trim();
+  const roomId = state.currentRoom?.id;
+  const request = ++state.messageSearchSequence;
+  state.messageSearchQuery = term;
+  state.messageSearchMatches = [];
+  state.messageSearchIndex = -1;
+  state.messageSearchRoomId = roomId;
+  clearMessageSearchHighlights();
+  if (!term || !roomId) {
+    updateMessageSearchCount();
+    return;
+  }
+  updateMessageSearchCount("Aranıyor…");
+  try {
+    const matches = await fetchMessageSearchMatches(roomId, term);
+    if (request !== state.messageSearchSequence || state.currentRoom?.id !== roomId) return;
+    state.messageSearchMatches = matches;
+    if (matches.length) navigateToMessageSearchResult(0);
+    else updateMessageSearchCount();
+  } catch (error) {
+    if (request !== state.messageSearchSequence || state.currentRoom?.id !== roomId) return;
+    updateMessageSearchCount("Arama başarısız");
+    showNotice("chat-error", `Mesajlar aranamadı: ${displayError(error)}`);
+  }
+}
+
+function scheduleMessageSearch() {
+  window.clearTimeout(state.messageSearchTimer);
+  const input = document.querySelector("#message-search-input");
+  const term = input.value.trim();
+  state.messageSearchSequence += 1;
+  state.messageSearchQuery = term;
+  state.messageSearchMatches = [];
+  state.messageSearchIndex = -1;
+  state.messageSearchRoomId = state.currentRoom?.id || null;
+  clearMessageSearchHighlights();
+  updateMessageSearchCount(term ? "Aranıyor…" : undefined);
+  state.messageSearchTimer = window.setTimeout(() => {
+    searchMessages(input.value);
+  }, 250);
+}
+
+function closeMessageSearch() {
+  window.clearTimeout(state.messageSearchTimer);
+  state.messageSearchSequence += 1;
+  state.messageSearchQuery = "";
+  state.messageSearchMatches = [];
+  state.messageSearchIndex = -1;
+  state.messageSearchRoomId = null;
+  document.querySelector("#message-search-bar").hidden = true;
+  document.querySelector("#message-search-button").setAttribute("aria-expanded", "false");
+  document.querySelector("#message-search-input").value = "";
+  clearMessageSearchHighlights();
+  updateMessageSearchCount();
+}
+
+function toggleMessageSearch() {
+  if (!state.currentRoom) return;
+  const bar = document.querySelector("#message-search-bar");
+  if (!bar.hidden) {
+    closeMessageSearch();
+    return;
+  }
+  bar.hidden = false;
+  document.querySelector("#message-search-button").setAttribute("aria-expanded", "true");
+  document.querySelector("#message-search-input").focus();
+}
+
 function renderMessages() {
   const container = document.querySelector("#messages");
   if (state.playingAudio) state.playingAudio.pause();
@@ -2062,6 +2247,7 @@ function renderMessages() {
   state.messages.forEach((message) => container.append(buildMessageElement(message)));
   container.scrollTop = container.scrollHeight;
   observeVisibleMessages();
+  applyMessageSearchHighlights();
 }
 
 function appendNewMessage(message) {
@@ -2073,11 +2259,13 @@ function appendNewMessage(message) {
   if (nearBottom || message.sender_id === state.user.id) container.scrollTop = container.scrollHeight;
   if (message.sender_id !== state.user.id && state.messageObserver) state.messageObserver.observe(element);
   else if (message.sender_id !== state.user.id) observeVisibleMessages();
+  if (state.messageSearchQuery) scheduleMessageSearch();
 }
 
 async function openRoom(room) {
   if (state.currentRoom?.id !== room.id && !prepareRoomChange()) return;
   clearNotice("chat-error");
+  closeMessageSearch();
   closeChatEmojiPicker();
   stopTyping();
   window.clearTimeout(state.readTimer);
@@ -2818,6 +3006,7 @@ document.addEventListener("visibilitychange", () => {
 
 document.querySelector("#back-to-list").addEventListener("click", () => {
   if (!prepareRoomChange()) return;
+  closeMessageSearch();
   stopTyping();
   window.clearTimeout(state.readTimer);
   if (state.messageObserver) state.messageObserver.disconnect();
@@ -2828,6 +3017,21 @@ document.querySelector("#back-to-list").addEventListener("click", () => {
   document.querySelector("#home-view").classList.remove("chat-selected");
   state.currentRoom = null;
   loadConversations().catch((error) => showNotice("home-error", displayError(error)));
+});
+
+document.querySelector("#message-search-button").addEventListener("click", toggleMessageSearch);
+document.querySelector("#message-search-close").addEventListener("click", closeMessageSearch);
+document.querySelector("#message-search-input").addEventListener("input", scheduleMessageSearch);
+document.querySelector("#message-search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  window.clearTimeout(state.messageSearchTimer);
+  searchMessages(document.querySelector("#message-search-input").value);
+});
+document.querySelector("#message-search-prev").addEventListener("click", () => {
+  navigateToMessageSearchResult(state.messageSearchIndex - 1);
+});
+document.querySelector("#message-search-next").addEventListener("click", () => {
+  navigateToMessageSearchResult(state.messageSearchIndex + 1);
 });
 
 document.querySelector("#share-invite").addEventListener("click", copyGroupInvite);

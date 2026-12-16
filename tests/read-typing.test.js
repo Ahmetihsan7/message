@@ -90,7 +90,8 @@ function createApp(serviceWorker = null) {
     enableNotifications, disableNotifications, startMessageEdit, applyMessageUpdate, buildMessageElement,
     selectPhotoEmoji, startApp, showView, openRoom, loadRoomAppearance, saveRoomColor, colorText, saveMediaToGallery,
     saveProfile, updateProfileHeader, searchUsers, messageAuthor, chooseAvatarPreset, uploadProfileAvatar,
-    loadAppearance, bootApp, checkUpdatesOnResume, scheduleDeferredUpdate
+    loadAppearance, bootApp, checkUpdatesOnResume, scheduleDeferredUpdate,
+    escapeMessageSearchTerm, fetchMessageSearchMatches, searchMessages, navigateToMessageSearchResult
   };`, context);
   return { ...context.testApi, document, element, context, createdElements };
 }
@@ -101,6 +102,81 @@ function setupRoom(app, rpc) {
   app.state.client = { rpc };
   app.views.home.hidden = false;
 }
+
+test("message search escapes LIKE wildcards and pages all room results in chronological order", async () => {
+  const app = createApp();
+  const rows = Array.from({ length: 501 }, (_, index) => ({
+    id: `message-${String(index).padStart(3, "0")}`,
+    room_id: "room",
+    sender_id: "sender",
+    body: `needle ${index}`,
+    created_at: new Date(Date.UTC(2025, 0, 1, 0, index)).toISOString(),
+    message_kind: "text",
+    attachment_path: null,
+    attachment_mime: null,
+    reply_to_id: null,
+    edited_at: null
+  }));
+  const ranges = [];
+  let pattern;
+  app.state.client = {
+    from(table) {
+      assert.equal(table, "messages");
+      return {
+        select(columns, options) {
+          assert.match(columns, /reply_to_id/);
+          if (options) assert.equal(options.count, "exact");
+          return this;
+        },
+        eq(column, value) { assert.deepEqual([column, value], ["room_id", "room"]); return this; },
+        ilike(column, value) { assert.equal(column, "body"); pattern = value; return this; },
+        order() { return this; },
+        async range(start, end) {
+          ranges.push([start, end]);
+          return { data: rows.slice(start, end + 1), count: start === 0 ? rows.length : null, error: null };
+        }
+      };
+    }
+  };
+
+  assert.equal(app.escapeMessageSearchTerm("a%_\\b"), String.raw`a\%\_\\b`);
+  const matches = await app.fetchMessageSearchMatches("room", "a%_\\b");
+  assert.equal(pattern, String.raw`%a\%\_\\b%`);
+  assert.deepEqual(ranges, [[0, 499], [500, 999]]);
+  assert.equal(matches.length, 501);
+  assert.equal(matches[0].id, "message-000");
+  assert.equal(matches[500].id, "message-500");
+});
+
+test("message edit form disables autocomplete and conversation search controls are present", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.match(html, /<form id="edit-message-form" autocomplete="off">/);
+  assert.match(html, /<textarea id="edit-message-input" name="edited-message" autocomplete="off"/);
+  assert.match(html, /id="message-search-button"/);
+  assert.match(html, /id="message-search-input"/);
+  assert.match(html, /id="message-search-count"/);
+  assert.match(html, /id="message-search-prev"/);
+  assert.match(html, /id="message-search-next"/);
+});
+
+test("message search navigation reports the selected result and stops at both ends", () => {
+  const app = createApp();
+  app.state.currentRoom = { id: "room" };
+  app.state.messageSearchRoomId = "room";
+  app.state.messageSearchQuery = "needle";
+  app.state.messageSearchMatches = [{ id: "one" }, { id: "two" }];
+  app.state.messages = app.state.messageSearchMatches.slice();
+
+  app.navigateToMessageSearchResult(0);
+  assert.equal(app.element("#message-search-count").textContent, "1 / 2 sonuç");
+  assert.equal(app.element("#message-search-prev").disabled, true);
+  assert.equal(app.element("#message-search-next").disabled, false);
+
+  app.navigateToMessageSearchResult(1);
+  assert.equal(app.element("#message-search-count").textContent, "2 / 2 sonuç");
+  assert.equal(app.element("#message-search-prev").disabled, false);
+  assert.equal(app.element("#message-search-next").disabled, true);
+});
 
 function mockServiceWorker(registration) {
   const listeners = {};
@@ -225,8 +301,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v32"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v33"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -254,7 +330,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
