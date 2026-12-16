@@ -153,6 +153,13 @@ const state = {
 };
 
 function showView(name) {
+  const authVisible = name === "auth";
+  ["#login-password", "#signup-password"].forEach((selector) => {
+    const input = document.querySelector(selector);
+    if (!authVisible) input.value = "";
+    input.disabled = !authVisible;
+    input.type = authVisible ? "password" : "text";
+  });
   Object.entries(views).forEach(([key, element]) => {
     element.hidden = key !== name;
   });

@@ -161,6 +161,49 @@ test("message editing does not submit a form and conversation search controls ar
   assert.match(html, /id="message-search-next"/);
 });
 
+test("password fields are usable only on the authentication screen", () => {
+  const app = createApp();
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.match(html, /<input id="anon-key"[^>]*type="text"/);
+  assert.match(html, /<input id="login-password"[^>]*disabled/);
+  assert.match(html, /<input id="signup-password"[^>]*disabled/);
+  app.showView("auth");
+  for (const selector of ["#login-password", "#signup-password"]) {
+    const input = app.element(selector);
+    assert.equal(input.type, "password");
+    assert.equal(input.disabled, false);
+    input.value = "test password";
+  }
+  app.showView("home");
+  for (const selector of ["#login-password", "#signup-password"]) {
+    const input = app.element(selector);
+    assert.equal(input.value, "");
+    assert.equal(input.disabled, true);
+    assert.equal(input.type, "text");
+  }
+  app.showView("auth");
+  assert.equal(app.element("#login-password").type, "password");
+  assert.equal(app.element("#login-password").disabled, false);
+});
+
+test("failed login keeps the password field active for retry", async () => {
+  const app = createApp();
+  app.showView("auth");
+  app.element("#login-email").value = "test@example.test";
+  app.element("#login-password").value = "test password";
+  let received;
+  app.state.client = { auth: { async signInWithPassword(credentials) {
+    received = credentials;
+    return { error: new Error("login failed") };
+  } } };
+  const form = app.element("#login-form");
+  await form.listeners.submit({ currentTarget: form, preventDefault() {} });
+  assert.equal(received.password, "test password");
+  assert.equal(app.element("#login-password").value, "test password");
+  assert.equal(app.element("#login-password").type, "password");
+  assert.equal(app.element("#login-password").disabled, false);
+});
+
 test("message search navigation reports the selected result and stops at both ends", () => {
   const app = createApp();
   app.state.currentRoom = { id: "room" };
@@ -303,8 +346,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v34"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "yanyana-shell-v34", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v35"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "yanyana-shell-v34", "yanyana-shell-v35", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -332,7 +375,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "yanyana-shell-v34"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");

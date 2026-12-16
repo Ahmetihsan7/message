@@ -43,7 +43,7 @@
           <label for="project-url">Supabase Project URL</label>
           <input id="project-url" name="project-url" type="url" placeholder="https://proje-kimligi.supabase.co" autocomplete="url" required>
           <label for="anon-key">Publishable key (anon key)</label>
-          <input id="anon-key" name="anon-key" type="password" placeholder="sb_publishable_..." autocomplete="off" required>
+          <input id="anon-key" name="anon-key" type="text" placeholder="sb_publishable_..." autocomplete="off" required>
           <p class="hint">Yalnızca herkese açık publishable/anon anahtarını kullanın. <strong>service_role</strong> veya <strong>secret</strong> anahtarını girmeyin.</p>
           <button class="button button-primary" type="submit">Devam et</button>
           <a class="help-link" href="./README.md">Uygulamayı kurma rehberi</a>
@@ -70,7 +70,7 @@
             <label for="login-email">E-posta</label>
             <input id="login-email" type="email" placeholder="ornek@mail.com" autocomplete="email" required>
             <label for="login-password">Şifre</label>
-            <input id="login-password" type="password" placeholder="Şifren" autocomplete="current-password" required>
+            <input id="login-password" type="password" placeholder="Şifren" autocomplete="current-password" required disabled>
             <button class="button button-primary" type="submit">Giriş yap <span aria-hidden="true">→</span></button>
           </form>
           <form id="signup-form" class="form-stack" hidden>
@@ -80,7 +80,7 @@
             <label for="signup-email">E-posta</label>
             <input id="signup-email" type="email" placeholder="ornek@mail.com" autocomplete="email" required>
             <label for="signup-password">Şifre</label>
-            <input id="signup-password" type="password" minlength="8" placeholder="En az 8 karakter" autocomplete="new-password" required>
+            <input id="signup-password" type="password" minlength="8" placeholder="En az 8 karakter" autocomplete="new-password" required disabled>
             <button class="button button-primary" type="submit">Ücretsiz hesap oluştur <span aria-hidden="true">→</span></button>
           </form>
           <p id="auth-notice" class="notice" role="status" hidden></p>
