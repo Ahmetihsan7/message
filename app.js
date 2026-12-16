@@ -283,7 +283,7 @@ async function connectToSupabase(config) {
 async function enterApp() {
   const { data: profile, error } = await state.client
     .from("profiles")
-    .select("user_id, username, display_name")
+    .select("user_id, username")
     .eq("user_id", state.user.id)
     .maybeSingle();
   if (error) throw error;
@@ -302,7 +302,7 @@ async function enterApp() {
       && pendingProfile.email?.toLowerCase() === state.user.email?.toLowerCase()
       && USERNAME_PATTERN.test(pendingProfile.username)
     ) {
-      state.profile = await saveProfile(pendingProfile.display_name, pendingProfile.username);
+      state.profile = await saveProfile(pendingProfile.username);
       localStorage.removeItem(PENDING_PROFILE_KEY);
     } else {
       if (pendingProfile) localStorage.removeItem(PENDING_PROFILE_KEY);
@@ -314,7 +314,7 @@ async function enterApp() {
   updateProfileHeader();
   showView("home");
   refreshNotificationButton().catch((error) => {
-    showNotice("home-error", `Bildirim ayarları alınamadı: ${displayError(error)}`);
+    showToast(`Bildirim ayarları alınamadı: ${displayError(error)}`);
   });
   try {
     await loadConversations();
@@ -411,25 +411,25 @@ async function disableNotifications() {
   if (!await subscription.unsubscribe()) throw new Error("Telefonun bildirim aboneliği kaldırılamadı.");
 }
 
-async function saveProfile(displayName, username) {
+async function saveProfile(username) {
+  const cleanUsername = usernameValue(username);
   const profile = {
     user_id: state.user.id,
-    username: usernameValue(username),
-    display_name: displayName.trim()
+    username: cleanUsername,
+    display_name: cleanUsername
   };
   const { data, error } = await state.client
     .from("profiles")
     .upsert(profile, { onConflict: "user_id" })
-    .select("user_id, username, display_name")
+    .select("user_id, username")
     .single();
   if (error) throw error;
   return data;
 }
 
 function updateProfileHeader() {
-  document.querySelector("#profile-display-name").textContent = state.profile.display_name;
-  document.querySelector("#profile-handle").textContent = `@${state.profile.username}`;
-  document.querySelector("#profile-avatar").textContent = state.profile.display_name.trim().charAt(0).toLocaleUpperCase("tr-TR");
+  document.querySelector("#profile-display-name").textContent = `@${state.profile.username}`;
+  document.querySelector("#profile-avatar").textContent = state.profile.username.charAt(0).toLocaleUpperCase("tr-TR");
 }
 
 async function openReferralChat() {
@@ -522,7 +522,7 @@ async function loadConversations() {
     const otherMembers = members.filter((member) => member.user_id !== state.user.id);
     const title = room.chat_type === "group"
       ? (room.name || "Grup sohbeti")
-      : (otherMembers[0]?.display_name || "Özel sohbet");
+      : (otherMembers[0]?.display_name ? `@${otherMembers[0].display_name}` : "Özel sohbet");
     const latestMessage = latestMessageByRoom.get(room.id);
     const preview = latestMessage
       ? `${latestMessage.sender_id === state.user.id ? "Sen: " : ""}${latestMessage.body}`
@@ -568,14 +568,12 @@ async function searchUsers(query) {
     button.className = "search-person";
     button.type = "button";
     button.setAttribute("role", "listitem");
-    button.append(createAvatar(person.display_name, "avatar search-avatar"));
+    button.append(createAvatar(person.username, "avatar search-avatar"));
     const copy = document.createElement("span");
     copy.className = "search-person-copy";
     const name = document.createElement("strong");
-    name.textContent = person.display_name;
-    const handle = document.createElement("span");
-    handle.textContent = `@${person.username}`;
-    copy.append(name, handle);
+    name.textContent = `@${person.username}`;
+    copy.append(name);
     const action = document.createElement("span");
     action.className = "search-person-action";
     action.textContent = state.groupMode
@@ -608,7 +606,7 @@ function renderSelectedUsers() {
     chip.textContent = `@${person.username}`;
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.setAttribute("aria-label", `${person.display_name} kişisini gruptan çıkar`);
+    remove.setAttribute("aria-label", `@${person.username} kişisini gruptan çıkar`);
     remove.textContent = "×";
     remove.addEventListener("click", () => {
       state.selectedUsers.delete(person.user_id);
@@ -784,7 +782,7 @@ function updateTypingIndicator() {
   }
   const indicator = document.querySelector("#typing-indicator");
   const names = Array.from(state.typingUsers.keys())
-    .map((userId) => state.members.get(userId)?.display_name || "Birisi");
+    .map((userId) => state.members.get(userId)?.display_name ? `@${state.members.get(userId).display_name}` : "Birisi");
   indicator.hidden = names.length === 0;
   indicator.textContent = names.length === 1 ? `${names[0]} yazıyor…` : `${names.length} kişi yazıyor…`;
   window.clearTimeout(state.typingExpiryTimer);
@@ -1407,7 +1405,9 @@ function messageSummary(message) {
 function messageAuthor(message) {
   return message.sender_id === state.user.id
     ? "Sen"
-    : (state.members.get(message.sender_id)?.display_name || "Katılımcı");
+    : (state.members.get(message.sender_id)?.display_name
+      ? `@${state.members.get(message.sender_id).display_name}`
+      : "Katılımcı");
 }
 
 function findReplyMessage(id) {
@@ -1702,7 +1702,8 @@ function buildMessageElement(message) {
   if (state.currentRoom?.chat_type === "group" && message.sender_id !== state.user.id) {
     const author = document.createElement("span");
     author.className = "message-author";
-    author.textContent = state.members.get(message.sender_id)?.display_name || "Katılımcı";
+    const username = state.members.get(message.sender_id)?.display_name;
+    author.textContent = username ? `@${username}` : "Katılımcı";
     wrapper.append(author);
   }
   const bubble = document.createElement("div");
@@ -1850,7 +1851,7 @@ async function openRoom(room) {
   const others = members.filter((member) => member.user_id !== state.user.id);
   const title = room.chat_type === "group"
     ? (room.name || "Grup sohbeti")
-    : (others[0]?.display_name || "Özel sohbet");
+    : (others[0]?.display_name ? `@${others[0].display_name}` : "Özel sohbet");
   document.querySelector("#chat-name").textContent = title;
   document.querySelector("#chat-subtitle").textContent = room.chat_type === "group"
     ? `${members.length} kişi`
@@ -2033,7 +2034,7 @@ async function copyGroupInvite() {
 
 async function shareAppInvite() {
   if (window.location.protocol !== "https:") {
-    showNotice("home-error", "Davet bağlantısı oluşturmak için uygulamayı önce HTTPS adresinde yayınlamalısın.");
+    showNotice("application-error", "Davet bağlantısı oluşturmak için uygulamayı önce HTTPS adresinde yayınlamalısın.");
     return;
   }
   const inviteUrl = new URL(window.location.href);
@@ -2042,7 +2043,7 @@ async function shareAppInvite() {
   inviteUrl.searchParams.set("ref", state.profile.username);
   const shareData = {
     title: "Yanyana'da sohbete katıl",
-    text: `${state.profile.display_name} seni Yanyana'da sohbete davet ediyor.`,
+    text: `@${state.profile.username} seni Yanyana'da sohbete davet ediyor.`,
     url: inviteUrl.href
   };
   try {
@@ -2058,7 +2059,7 @@ async function shareAppInvite() {
       await navigator.clipboard.writeText(inviteUrl.href);
       showToast("Davet bağlantısı kopyalandı; arkadaşına gönderebilirsin.");
     } catch {
-      showNotice("home-error", "Davet bağlantısı kopyalanamadı. Sayfa adresini kopyalayıp gönderebilirsin.");
+      showNotice("application-error", "Davet bağlantısı kopyalanamadı. Sayfa adresini kopyalayıp gönderebilirsin.");
     }
   }
 }
@@ -2126,16 +2127,11 @@ document.querySelector("#signup-form").addEventListener("submit", async (event) 
   event.preventDefault();
   const form = event.currentTarget;
   const username = usernameValue(document.querySelector("#signup-username").value);
-  const displayName = document.querySelector("#signup-name").value.trim();
   const email = document.querySelector("#signup-email").value.trim().toLowerCase();
   clearNotice("auth-error");
   clearNotice("auth-notice");
   if (!USERNAME_PATTERN.test(username)) {
     showNotice("auth-error", "Kullanıcı adı 3–24 karakter olmalı; küçük harf, rakam ve alt çizgi kullanın.");
-    return;
-  }
-  if (!displayName || displayName.length > 32) {
-    showNotice("auth-error", "Görünen adın 1–32 karakter arasında olmalı.");
     return;
   }
   const referralUsername = usernameValue(new URL(window.location.href).searchParams.get("ref") || "");
@@ -2144,7 +2140,7 @@ document.querySelector("#signup-form").addEventListener("submit", async (event) 
   } else {
     localStorage.removeItem(REFERRAL_KEY);
   }
-  localStorage.setItem(PENDING_PROFILE_KEY, JSON.stringify({ email, username, display_name: displayName }));
+  localStorage.setItem(PENDING_PROFILE_KEY, JSON.stringify({ email, username }));
   setBusy(form, true, "Hesap oluşturuluyor…");
   try {
     const emailRedirectUrl = new URL(window.location.href);
@@ -2154,7 +2150,7 @@ document.querySelector("#signup-form").addEventListener("submit", async (event) 
       email,
       password: document.querySelector("#signup-password").value,
       options: {
-        data: { username, display_name: displayName },
+        data: { username },
         emailRedirectTo: emailRedirectUrl.href
       }
     });
@@ -2166,7 +2162,7 @@ document.querySelector("#signup-form").addEventListener("submit", async (event) 
       return;
     }
     state.user = data.user;
-    state.profile = await saveProfile(displayName, username);
+    state.profile = await saveProfile(username);
     localStorage.removeItem(PENDING_PROFILE_KEY);
     await enterApp();
   } catch (error) {
@@ -2180,19 +2176,14 @@ document.querySelector("#profile-form").addEventListener("submit", async (event)
   event.preventDefault();
   const form = event.currentTarget;
   const username = usernameValue(document.querySelector("#profile-username").value);
-  const displayName = document.querySelector("#profile-name").value.trim();
   clearNotice("profile-error");
   if (!USERNAME_PATTERN.test(username)) {
     showNotice("profile-error", "Kullanıcı adı 3–24 karakter olmalı; küçük harf, rakam ve alt çizgi kullanın.");
     return;
   }
-  if (!displayName || displayName.length > 32) {
-    showNotice("profile-error", "Görünen adın 1–32 karakter arasında olmalı.");
-    return;
-  }
   setBusy(form, true, "Kaydediliyor…");
   try {
-    state.profile = await saveProfile(displayName, username);
+    state.profile = await saveProfile(username);
     await enterApp();
   } catch (error) {
     showNotice("profile-error", displayError(error));
@@ -2291,8 +2282,8 @@ document.querySelector("#install-button").addEventListener("click", async () => 
 });
 document.querySelector("#settings-button").addEventListener("click", () => {
   if (!state.profile || !state.user) return;
-  document.querySelector("#settings-avatar").textContent = state.profile.display_name.trim().charAt(0).toLocaleUpperCase("tr-TR");
-  document.querySelector("#settings-name").textContent = state.profile.display_name;
+  document.querySelector("#settings-avatar").textContent = state.profile.username.charAt(0).toLocaleUpperCase("tr-TR");
+  document.querySelector("#settings-name").textContent = `@${state.profile.username}`;
   document.querySelector("#settings-username").textContent = `@${state.profile.username}`;
   document.querySelector("#settings-email").textContent = state.user.email || "E-posta bulunamadı";
   clearNotice("settings-error");
@@ -2330,14 +2321,14 @@ document.querySelector("#notification-button").addEventListener("click", async (
   const button = document.querySelector("#notification-button");
   const enabled = button.dataset.enabled === "true";
   button.disabled = true;
-  clearNotice("home-error");
+  clearNotice("application-error");
   try {
     if (enabled) await disableNotifications();
     else await enableNotifications();
     await refreshNotificationButton();
     showToast(enabled ? "Bildirimler kapatıldı." : "Bildirimler açıldı.");
   } catch (error) {
-    showNotice("home-error", `Bildirim ayarı değiştirilemedi: ${displayError(error)}`);
+    showNotice("application-error", `Bildirim ayarı değiştirilemedi: ${displayError(error)}`);
     button.disabled = false;
   }
 });
@@ -2567,7 +2558,6 @@ document.querySelector("#edit-profile-button").addEventListener("click", () => {
   document.querySelector("#settings-dialog").close();
   stopTyping();
   if (state.messageObserver) state.messageObserver.disconnect();
-  document.querySelector("#profile-name").value = state.profile.display_name;
   document.querySelector("#profile-username").value = state.profile.username;
   showView("profile");
 });

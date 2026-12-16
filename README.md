@@ -9,7 +9,7 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 ### 1. Supabase projesi
 
 1. [supabase.com](https://supabase.com) üzerinden bir hesap ve yeni proje oluşturun.
-2. Projede **SQL Editor → New query** sayfasını açın. Sırasıyla `supabase.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını ayrı sorgularda çalıştırın.
+2. Projede **SQL Editor → New query** sayfasını açın. Sırasıyla `supabase.sql`, `kullanici-adi-gorunumu.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını ayrı sorgularda çalıştırın.
 3. **Authentication → Providers** bölümünde **Email** sağlayıcısının etkin olduğunu doğrulayın. E-posta doğrulaması açıksa yeni kullanıcıların gelen bağlantıya tıklaması gerekir.
 4. **Authentication → URL Configuration** bölümünde yayınladığınız HTTPS adresini **Site URL** ve izin verilen yönlendirme adreslerine ekleyin.
 5. **Project Settings → API** sayfasından **Project URL** ve **Publishable key** (eski arayüzde `anon`/`anon public`) bilgilerini alın. `service_role` veya `secret` anahtarlarını kullanmayın ya da paylaşmayın.
@@ -33,16 +33,16 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 
 ## Sohbet başlatma
 
-- **Hesap oluştur:** Görünen ad, kullanıcı adı, e-posta ve şifre ile kayıt olun. Kullanıcı adı küçük harf, rakam ve alt çizgiyle 3–24 karakter olabilir.
+- **Hesap oluştur:** Kullanıcı adı, e-posta ve şifre ile kayıt olun. Sohbetlerde görünen ad yerine kullanıcı adı gösterilir. Kullanıcı adı küçük harf, rakam ve alt çizgiyle 3–24 karakter olabilir.
 - **Özel sohbet:** Sol taraftaki aramada kullanıcı adının en az iki karakterini yazın ve çıkan kişiye dokunun.
 - **Grup sohbeti:** `+` düğmesine dokunun, grup adını yazın, kullanıcıları arayıp seçin ve grubu oluşturun.
 - **Davet kodu:** Grup sohbetinde **Davet et** ile kodu kopyalayın. Davet alan kişi hesabını açtıktan sonra **Davet koduyla gruba katıl** bölümünden katılabilir.
-- **Arkadaşını bağlantıyla davet et:** **Arkadaşını davet et** düğmesi sana özel bir bağlantı oluşturur. Arkadaşın bağlantıyı açıp hesap oluşturduğunda ikinizin özel sohbeti otomatik açılır. Telefonun paylaşım menüsünden bağlantıyı WhatsApp veya SMS ile gönderebilirsin.
+- **Arkadaşını bağlantıyla davet et:** **Ayarlar → Arkadaşını davet et** sana özel bir bağlantı oluşturur. Arkadaşın bağlantıyı açıp hesap oluşturduğunda ikinizin özel sohbeti otomatik açılır. Telefonun paylaşım menüsünden bağlantıyı WhatsApp veya SMS ile gönderebilirsin.
 - **Okundu ve yazıyor:** Bir mesajın yanındaki mor çift tik, özel sohbette karşı tarafın, grupta ise mesaj gönderildiğinde grupta olan diğer tüm üyelerin mesajı gördüğünü gösterir. İşaret yalnızca mesaj sohbet ekranında görünürken ve uygulama ön plandayken kaydedilir. Sohbet açıkken karşı taraf yazıyorsa adıyla birlikte “yazıyor” görünür.
 - **Yanıtlar ve tepkiler:** Mesajı sağa veya sola kaydırarak ya da yanıt düğmesiyle yanıtlayın. Emoji düğmesiyle bir tepki seçin; başka emojiler için telefon klavyesini kullanın. Kendi tepkinize tekrar dokunarak kaldırabilirsiniz. Her kişi bir mesaja bir emoji bırakabilir.
 - **Mesaj düzenleme:** Kendi mesajınıza veya altındaki **Düzenle** düğmesine dokunup metni değiştirin ve kaydedin. Düzenlenen mesajlarda herkesin görebileceği **Düzenlendi** işareti görünür.
 - **Metin seçimi:** Sohbette gönderilmiş mesajların metni seçilmez veya kopyalanmaz; mesaj yazma ve düzenleme alanlarında seçim kullanılabilir.
-- **Bildirimler:** Her telefonda uygulamanın sohbet listesinde **Bildirimler** seçeneğine dokunup izni verin. Uygulama ekranda görünürken bildirim gösterilmez; arka planda veya kapalıyken yeni mesaj bildirimleri yalnızca “Yeni mesajın var” yazar. Çıkış yapıldığında o cihazın aboneliği kaldırılır. Bildirim teslimi telefon, tarayıcı, ağ ve servis kotalarına bağlıdır.
+- **Bildirimler:** **Ayarlar → Bildirimler** bölümünden her telefonda izni verin. Uygulama ekranda görünürken bildirim gösterilmez; arka planda veya kapalıyken yeni mesaj bildirimleri yalnızca “Yeni mesajın var” yazar. Çıkış yapıldığında o cihazın aboneliği kaldırılır. Bildirim teslimi telefon, tarayıcı, ağ ve servis kotalarına bağlıdır.
 - **Yazım düzeltme:** Mesaj alanı Türkçe otomatik düzeltme ve yazım denetimini destekleyen klavyeleri kullanır. Düzeltmenin çalışması için telefon klavyesinde Türkçe ve otomatik düzeltme açık olmalıdır; davranış klavyeye ve tarayıcıya göre değişebilir.
 - **Görünüm:** Ana menüdeki **Ayarlar** simgesinden hesap bilgilerinizi görebilir, profilinizi, yazı tipini ve boyutunu değiştirebilirsiniz. Sohbetin sağ üstündeki **üç nokta** ile o sohbetin arka planını ve gelen/gönderilen mesaj renklerini ayrı ayrı seçebilirsiniz. Renkler sohbet başına ve yalnızca bu cihazda saklanır.
 - **Uygulama modu:** Adres çubuğunu gizlemek için Chrome menüsünden **Uygulamayı yükle** seçeneğini kullanın ve yeni Yanyana simgesinden açın. Açılışta mavi gözlü sarışın genç sağdan gelip telefonu kulağına götürür; siyah saçlı arkadaşı soldan gelip yanında, aralarında boşluk kalacak şekilde durur. Ana ekrana eklenmiş bir tarayıcı kısayolu adres çubuğunu göstermeye devam edebilir.
@@ -51,7 +51,7 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 
 ## Mevcut uygulamayı güncelleme
 
-1. Supabase SQL Editor'de `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını sırasıyla çalıştırın. `medya-guncelleme.sql`, video mesaj türünü ve en fazla 50 MB dosya yüklemesini etkinleştirir. Daha önce uygulanmışlarsa tekrar çalıştırılabilir. Mevcut hesap ve mesajlar silinmez. Bildirimler için yukarıdaki Edge Function kurulumu da gereklidir.
+1. Supabase SQL Editor'de `kullanici-adi-gorunumu.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını sırasıyla çalıştırın. Kullanıcı adı güncellemesi mevcut sohbet adlarını da eşitler; medya güncellemesi video mesajlarını ve en fazla 50 MB dosya yüklemesini etkinleştirir. Daha önce uygulanmışlarsa tekrar çalıştırılabilir. Bildirimler için yukarıdaki Edge Function kurulumu da gereklidir.
 2. Güncellenmiş uygulama dosyalarını Vercel'e bağlı GitHub deposuna gönderin. Vercel yeni sürümü otomatik yayınlar.
 3. Uygulama açılışta yeni sürümü kontrol eder. Yeni sürüm hazırsa **Güncelle** düğmesine basın; uygulama yeniden açılır. İnternet veya indirme hatasında bağlantıyı kontrol edip **Tekrar dene** seçeneğini kullanın. Uygulama arka plandan döndüğünde de güncellemeleri kontrol eder; gönderilmemiş taslak veya devam eden işlem varsa güncellemeyi bunlar tamamlanana kadar erteler.
 

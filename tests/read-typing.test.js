@@ -88,6 +88,7 @@ function createApp(serviceWorker = null) {
     addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply,
     enableNotifications, disableNotifications, startMessageEdit, applyMessageUpdate, buildMessageElement,
     selectPhotoEmoji, startApp, showView, openRoom, loadRoomAppearance, saveRoomColor, colorText, saveMediaToGallery,
+    saveProfile, updateProfileHeader, searchUsers, messageAuthor,
     loadAppearance, bootApp, checkUpdatesOnResume, scheduleDeferredUpdate
   };`, context);
   return { ...context.testApi, document, element, context, createdElements };
@@ -223,8 +224,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v26"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v27"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -249,7 +250,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -327,6 +328,41 @@ test("startup shows sign-up when signed out and setup with an error on connectio
     if (failure) assert.match(app.element("#setup-error").textContent, /Bağlantı hatası/);
     else assert.equal(app.element("#signup-form").hidden, false);
   }
+});
+
+test("profiles and chat identity use usernames instead of display names", async () => {
+  const app = createApp();
+  app.state.user = { id: "sender" };
+  let savedProfile;
+  app.state.client = { from: () => ({
+    upsert(profile) { savedProfile = profile; return this; },
+    select() { return this; },
+    single: async () => ({ data: { user_id: "sender", username: "ahmet_7" }, error: null })
+  }) };
+  await app.saveProfile("Ahmet_7");
+  assert.equal(savedProfile.username, "ahmet_7");
+  assert.equal(savedProfile.display_name, "ahmet_7");
+  app.state.profile = { username: "ahmet_7" };
+  app.updateProfileHeader();
+  assert.equal(app.element("#profile-display-name").textContent, "@ahmet_7");
+  assert.equal(app.element("#profile-avatar").textContent, "A");
+  app.state.user = { id: "sender" };
+  app.state.members.set("friend", { display_name: "friend_user" });
+  assert.equal(app.messageAuthor({ sender_id: "friend" }), "@friend_user");
+});
+
+test("user search displays only usernames", async () => {
+  const app = createApp();
+  app.state.client = { rpc: async () => ({
+    data: [{ user_id: "friend", username: "friend_user", display_name: "Old Display Name" }],
+    error: null
+  }) };
+  await app.searchUsers("fr");
+  const button = app.element("#search-results").children[0];
+  const copy = button.children[1];
+  assert.equal(copy.children.length, 1);
+  assert.equal(copy.children[0].textContent, "@friend_user");
+  assert.equal(button.children[0].textContent, "F");
 });
 
 test("startup still shows setup when no connection is configured", async () => {
@@ -945,6 +981,7 @@ test("settings show account details and retain font preference", () => {
   app.state.user.email = "test@example.com";
   app.state.profile = { display_name: "Test", username: "test" };
   app.element("#settings-button").click();
+  assert.equal(app.element("#settings-name").textContent, "@test");
   assert.equal(app.element("#settings-email").textContent, "test@example.com");
   assert.equal(app.element("#settings-username").textContent, "@test");
   app.element("#font-family").value = "serif";
@@ -1000,7 +1037,10 @@ test("opening home and a loaded conversation does not focus a text field", async
       async range() { return { data: [], error: null }; },
       then(resolve) {
         const data = table === "room_members" && columns !== "room_id"
-          ? [{ user_id: "sender", display_name: "Test", joined_at: "2026-01-01" }] : [];
+          ? [
+            { user_id: "sender", display_name: "test_user", joined_at: "2026-01-01" },
+            { user_id: "friend", display_name: "friend_user", joined_at: "2026-01-01" }
+          ] : [];
         return Promise.resolve({ data, error: null }).then(resolve);
       }
     };
@@ -1009,6 +1049,7 @@ test("opening home and a loaded conversation does not focus a text field", async
   await app.openRoom({ id: "room", chat_type: "direct" });
   assert.equal(focused, false);
   assert.equal(app.state.currentRoom.id, "room");
+  assert.equal(app.element("#chat-name").textContent, "@friend_user");
 });
 
 test("attachments reject unsupported, empty and oversized files", () => {

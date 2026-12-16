@@ -74,8 +74,6 @@
             <button class="button button-primary" type="submit">Giriş yap <span aria-hidden="true">→</span></button>
           </form>
           <form id="signup-form" class="form-stack" hidden>
-            <label for="signup-name">Görünen adın</label>
-            <input id="signup-name" maxlength="32" placeholder="Arkadaşların seni nasıl tanısın?" autocomplete="name" required>
             <label for="signup-username">Kullanıcı adın</label>
             <div class="username-input"><span>@</span><input id="signup-username" maxlength="24" placeholder="kullaniciadi" autocomplete="username" required></div>
             <p class="field-hint">3–24 karakter; küçük harf, rakam ve alt çizgi kullanabilirsin.</p>
@@ -98,10 +96,8 @@
         </div>
         <p class="eyebrow">PROFİLİNİ TAMAMLA</p>
         <h1>Seni nasıl bulsunlar?</h1>
-        <p class="intro">Arkadaşların kullanıcı adını aratarak sana mesaj gönderebilir.</p>
+        <p class="intro">Sohbetlerde kullanıcı adın görünür; görünen ad kullanılmaz.</p>
         <form id="profile-form" class="card form-stack">
-          <label for="profile-name">Görünen adın</label>
-          <input id="profile-name" maxlength="32" placeholder="Adın" autocomplete="name" required>
           <label for="profile-username">Kullanıcı adın</label>
           <div class="username-input"><span>@</span><input id="profile-username" maxlength="24" placeholder="kullaniciadi" autocomplete="username" required></div>
           <p class="field-hint">3–24 karakter; küçük harf, rakam ve alt çizgi kullanabilirsin.</p>
@@ -125,17 +121,8 @@
             <div id="profile-avatar" class="avatar avatar-large">Y</div>
             <div class="profile-copy">
               <strong id="profile-display-name"></strong>
-              <span id="profile-handle"></span>
             </div>
           </div>
-          <button id="share-app-button" class="invite-app-button" type="button">
-            <span class="invite-app-icon" aria-hidden="true">↗</span>
-            <span><strong>Arkadaşını davet et</strong><small>Katılınca sohbetiniz açılsın</small></span>
-          </button>
-          <button id="notification-button" class="notification-button" type="button" disabled>
-            <span aria-hidden="true">🔔</span>
-            <span><strong>Bildirimler</strong><small id="notification-status">Kontrol ediliyor…</small></span>
-          </button>
           <div class="sidebar-title-row">
             <h2>Mesajlar</h2>
             <button id="group-mode-button" class="new-chat-button" type="button" aria-label="Grup sohbeti oluştur" title="Grup sohbeti oluştur">＋</button>
@@ -298,6 +285,14 @@
       </section>
       <section class="settings-card">
         <h3>Uygulama</h3>
+        <button id="share-app-button" class="invite-app-button" type="button">
+          <span class="invite-app-icon" aria-hidden="true">↗</span>
+          <span><strong>Arkadaşını davet et</strong><small>Katılınca sohbetiniz açılsın</small></span>
+        </button>
+        <button id="notification-button" class="notification-button" type="button" disabled>
+          <span aria-hidden="true">🔔</span>
+          <span><strong>Bildirimler</strong><small id="notification-status">Kontrol ediliyor…</small></span>
+        </button>
         <p id="install-status"></p>
         <button id="install-button" class="settings-link" type="button" hidden>Uygulamayı yükle <span aria-hidden="true">→</span></button>
         <p id="application-error" class="notice notice-error" role="alert" hidden></p>
