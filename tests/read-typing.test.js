@@ -6,6 +6,7 @@ const path = require("node:path");
 
 function createApp(serviceWorker = null) {
   const elements = new Map();
+  const createdElements = [];
   function makeElement() {
     return {
       hidden: false,
@@ -16,12 +17,14 @@ function createApp(serviceWorker = null) {
       listeners: {},
       attributes: {},
       children: [],
+      clickCount: 0,
       style: { setProperty() {} },
       classList: { toggle() {}, add() {}, remove() {} },
       addEventListener(type, callback) { this.listeners[type] = callback; },
-      click() { if (this.listeners.click) return this.listeners.click({ currentTarget: this }); },
+      click() { this.clickCount++; if (this.listeners.click) return this.listeners.click({ currentTarget: this }); },
       setAttribute(name, value) { this.attributes[name] = value; },
       removeAttribute(name) { delete this.attributes[name]; delete this[name]; },
+      remove() { this.removed = true; },
       showModal() { this.open = true; },
       close() { this.open = false; if (this.listeners.close) this.listeners.close(); },
       append(...children) { this.children.push(...children); },
@@ -44,6 +47,8 @@ function createApp(serviceWorker = null) {
     documentElement: makeElement(),
     createElement(tag) {
       const item = makeElement();
+      item.tagName = tag;
+      createdElements.push(item);
       if (tag === "audio") {
         item.paused = true;
         item.play = async () => { item.paused = false; item.listeners.play(); };
@@ -51,6 +56,7 @@ function createApp(serviceWorker = null) {
       }
       return item;
     },
+    body: makeElement(),
     querySelector: element,
     querySelectorAll() { return []; },
     addEventListener() {}
@@ -81,10 +87,10 @@ function createApp(serviceWorker = null) {
     setAttachment, clearAttachment, sendMessage, startRecording, addMediaToBubble,
     addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply,
     enableNotifications, disableNotifications, startMessageEdit, applyMessageUpdate, buildMessageElement,
-    selectPhotoEmoji, startApp, showView, openRoom, loadRoomAppearance, saveRoomColor, colorText,
+    selectPhotoEmoji, startApp, showView, openRoom, loadRoomAppearance, saveRoomColor, colorText, saveMediaToGallery,
     loadAppearance, bootApp, checkUpdatesOnResume, scheduleDeferredUpdate
   };`, context);
-  return { ...context.testApi, document, element, context };
+  return { ...context.testApi, document, element, context, createdElements };
 }
 
 function setupRoom(app, rpc) {
@@ -217,8 +223,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v25"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v26"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -243,7 +249,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -786,6 +792,40 @@ test("video messages use an inline player with a signed URL", async () => {
   assert.equal(player.preload, "metadata");
   assert.equal(player.src, "https://example.test/video");
   assert.equal(bubble.children[1].hidden, true);
+});
+
+test("long-pressing image and video media opens only the save action and downloads the file", async () => {
+  for (const [kind, mime, path] of [
+    ["image", "image/jpeg", "photo"],
+    ["video", "video/mp4", "clip"]
+  ]) {
+    const app = createApp();
+    app.state.client = { storage: { from: () => ({
+      createSignedUrl: async () => ({ data: { signedUrl: `https://example.test/${path}` }, error: null })
+    }) } };
+    app.context.fetch = async (url) => {
+      assert.equal(url, `https://example.test/${path}`);
+      return { ok: true, status: 200, blob: async () => new Blob(["media"], { type: mime }) };
+    };
+    app.context.window.setTimeout = () => 1;
+    const bubble = app.document.createElement("div");
+    bubble.isConnected = true;
+    app.addMediaToBubble(bubble, { message_kind: kind, attachment_path: path, attachment_mime: mime });
+    await new Promise(setImmediate);
+    const media = kind === "image" ? bubble.children[0].children[0] : bubble.children[0];
+    let prevented = false;
+    media.listeners.contextmenu({ preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(app.element("#media-actions-dialog").open, true);
+    assert.equal(app.state.mediaActionMessage.message_kind, kind);
+    await app.element("#save-media-button").click();
+    const download = app.createdElements.find((element) => element.tagName === "a");
+    assert.match(download.download, new RegExp(`^yanyana-${kind}-\\d+\\.${kind === "image" ? "jpg" : "mp4"}$`));
+    assert.equal(download.clickCount, 1);
+    assert.equal(download.removed, true);
+    assert.equal(app.element("#media-actions-dialog").open, false);
+    assert.match(app.element("#toast").textContent, /cihaza indirildi/);
+  }
 });
 
 test("photo viewer reports an expired link refresh failure", async () => {

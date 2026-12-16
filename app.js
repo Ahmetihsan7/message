@@ -49,6 +49,7 @@ const state = {
   typingActiveRoom: null,
   typingRequests: Promise.resolve(),
   pendingAttachment: null,
+  mediaActionMessage: null,
   photoEditor: null,
   mediaUrls: new Map(),
   playingAudio: null,
@@ -1231,6 +1232,61 @@ document.querySelector("#photo-viewer-image").addEventListener("error", () => {
   document.querySelector("#photo-viewer-error").hidden = false;
 });
 
+async function saveMediaToGallery(message) {
+  if (!message || !["image", "video"].includes(message.message_kind) || !message.attachment_path) {
+    throw new Error("Kaydedilecek fotoğraf veya video bulunamadı.");
+  }
+  const url = await getMediaUrl(message.attachment_path);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Dosya indirilemedi (HTTP ${response.status}).`);
+  const blob = await response.blob();
+  if (!blob.size) throw new Error("İndirilen dosya boş.");
+  const mime = (message.attachment_mime || blob.type || "application/octet-stream").split(";")[0].toLowerCase();
+  const extension = ({
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "video/mp4": "mp4",
+    "video/webm": "webm",
+    "video/3gpp": "3gp"
+  })[mime];
+  if (!extension) throw new Error("Bu medya türü cihaza kaydedilemiyor.");
+  const objectUrl = URL.createObjectURL(blob);
+  const download = document.createElement("a");
+  download.href = objectUrl;
+  download.download = `yanyana-${message.message_kind}-${Date.now()}.${extension}`;
+  download.hidden = true;
+  document.body.append(download);
+  download.click();
+  download.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+document.querySelector("#save-media-button").addEventListener("click", async () => {
+  const button = document.querySelector("#save-media-button");
+  const message = state.mediaActionMessage;
+  button.disabled = true;
+  try {
+    await saveMediaToGallery(message);
+    document.querySelector("#media-actions-dialog").close();
+    showToast("Dosya cihaza indirildi. Galeride görünmesi cihazınıza bağlıdır.");
+  } catch (error) {
+    document.querySelector("#media-actions-error").textContent = `Dosya kaydedilemedi: ${displayError(error)}`;
+    document.querySelector("#media-actions-error").hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector("#media-actions-dialog").addEventListener("close", () => {
+  state.mediaActionMessage = null;
+  document.querySelector("#media-actions-error").hidden = true;
+});
+document.querySelector("#media-actions-dialog").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
+
 function addMediaToBubble(bubble, message) {
   const status = document.createElement("span");
   status.className = "media-error";
@@ -1240,6 +1296,15 @@ function addMediaToBubble(bubble, message) {
   const isVideo = message.message_kind === "video";
   const media = document.createElement(isImage ? "img" : isVideo ? "video" : "audio");
   media.className = "message-media";
+  if (isImage || isVideo) {
+    media.draggable = false;
+    media.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      state.mediaActionMessage = message;
+      document.querySelector("#media-actions-error").hidden = true;
+      document.querySelector("#media-actions-dialog").showModal();
+    });
+  }
   let content = media;
   if (isImage) {
     media.alt = "Sohbette paylaşılan fotoğraf";
@@ -1794,7 +1859,7 @@ async function openRoom(room) {
 
   const { data: messages, error: messagesError } = await state.client
     .from("messages")
-    .select("id, sender_id, body, created_at, message_kind, attachment_path, reply_to_id, edited_at")
+    .select("id, sender_id, body, created_at, message_kind, attachment_path, attachment_mime, reply_to_id, edited_at")
     .eq("room_id", room.id)
     .order("created_at", { ascending: false })
     .limit(500);

@@ -303,7 +303,7 @@ input::placeholder, textarea::placeholder { color: #a9adbb; }
 .message-action:hover, .reaction-badge:hover { background: #e5defc; }
 .reaction-badge.mine { outline: 1px solid #a692ee; background: #e9e2ff; }
 .reaction-badges { display: flex; flex-wrap: wrap; gap: 4px; }
-.message-media { display: block; max-width: min(100%, 300px); max-height: 320px; margin-bottom: 6px; border-radius: 9px; object-fit: contain; }
+.message-media { display: block; max-width: min(100%, 300px); max-height: 320px; margin-bottom: 6px; border-radius: 9px; object-fit: contain; -webkit-touch-callout: none; user-select: none; }
 .message-photo { display: block; max-width: 100%; padding: 0; border: 0; background: transparent; }
 .photo-viewer { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: #171522; color: white; }
 .photo-viewer::backdrop { background: rgba(0, 0, 0, .9); }
@@ -316,6 +316,12 @@ input::placeholder, textarea::placeholder { color: #a9adbb; }
 .photo-viewer-content { display: flex; min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; }
 .photo-viewer-content img { display: block; max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
 .photo-viewer-content img.zoomed { max-width: none; max-height: none; flex-shrink: 0; object-fit: initial; }
+.media-actions-dialog { width: min(360px, calc(100% - 32px)); padding: 22px; border: 1px solid #e8e4f2; border-radius: 20px; color: var(--ink); background: white; box-shadow: 0 24px 70px rgba(32, 25, 68, .25); }
+.media-actions-dialog::backdrop { background: rgba(32, 29, 49, .55); }
+.media-actions-dialog h2 { margin: 0 0 16px; font-size: 18px; }
+.media-actions-dialog .notice { margin: 0 0 12px; }
+.media-actions { display: flex; flex-direction: column; gap: 8px; }
+.media-actions .button { min-height: 44px; }
 .voice-message { display: flex; width: min(230px, 100%); min-width: 180px; min-height: 48px; align-items: center; gap: 10px; padding: 5px 8px; border: 0; border-radius: 12px; color: inherit; background: transparent; text-align: left; }
 .voice-message-icon { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; border-radius: 50%; color: white; background: #7657e8; font-size: 15px; }
 .message.mine .voice-message-icon { color: #7657e8; background: white; }

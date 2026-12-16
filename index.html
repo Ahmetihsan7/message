@@ -387,6 +387,13 @@
         <img id="photo-viewer-image" alt="Büyütülmüş sohbet fotoğrafı">
       </div>
     </dialog>
+    <dialog id="media-actions-dialog" class="media-actions-dialog" aria-labelledby="media-actions-title">
+      <h2 id="media-actions-title">Fotoğraf veya video</h2>
+      <p id="media-actions-error" class="notice notice-error" role="alert" hidden></p>
+      <div class="media-actions">
+        <button id="save-media-button" class="button button-primary" type="button">Galeriye kaydet</button>
+      </div>
+    </dialog>
     <script src="./config.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
     <script src="./app.js"></script>
