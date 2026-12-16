@@ -363,6 +363,7 @@ input::placeholder, textarea::placeholder { color: #a9adbb; }
 .attachment-preview { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 7px; padding: 8px; border: 1px solid #e8e4fa; border-radius: 12px; background: #faf9ff; }
 .attachment-preview #attachment-content { flex: 1; min-width: 0; }
 .attachment-preview img { display: block; max-width: 120px; max-height: 100px; border-radius: 8px; }
+.attachment-preview video { display: block; max-width: min(100%, 260px); max-height: 160px; border-radius: 8px; }
 .attachment-preview audio { width: min(100%, 260px); height: 40px; }
 .attachment-edit { align-self: center; padding: 8px 11px; border: 0; border-radius: 9px; color: #5943b2; background: #eeeaf9; font-weight: 700; white-space: nowrap; }
 .attachment-remove { border: 0; border-radius: 8px; color: #6a6280; background: #eeeaf9; font-size: 20px; }

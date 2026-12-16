@@ -121,6 +121,13 @@ alter table public.messages add constraint messages_attachment_check check (
     and attachment_path like room_id::text || '/' || sender_id::text || '/%'
   )
   or (
+    message_kind = 'video'
+    and attachment_path is not null
+    and attachment_mime is not null
+    and attachment_mime in ('video/mp4', 'video/webm', 'video/3gpp')
+    and attachment_path like room_id::text || '/' || sender_id::text || '/%'
+  )
+  or (
     message_kind = 'audio'
     and attachment_path is not null
     and attachment_mime is not null
@@ -134,8 +141,8 @@ values (
   'yanyana-chat-media',
   'yanyana-chat-media',
   false,
-  10485760,
-  array['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'audio/webm', 'audio/ogg', 'audio/mp4']
+  52428800,
+  array['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/3gpp', 'audio/webm', 'audio/ogg', 'audio/mp4']
 )
 on conflict (id) do update
   set public = false,

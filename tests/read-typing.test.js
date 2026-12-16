@@ -217,8 +217,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v24"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v25"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -243,7 +243,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -771,6 +771,23 @@ test("photo messages open in a viewer, zoom, and clear on close", async () => {
   assert.equal(image.src, undefined);
 });
 
+test("video messages use an inline player with a signed URL", async () => {
+  const app = createApp();
+  app.state.client = { storage: { from: () => ({
+    createSignedUrl: async () => ({ data: { signedUrl: "https://example.test/video" }, error: null })
+  }) } };
+  const bubble = app.document.createElement("div");
+  bubble.isConnected = true;
+  app.addMediaToBubble(bubble, { message_kind: "video", attachment_path: "clip" });
+  await new Promise(setImmediate);
+  const player = bubble.children[0];
+  assert.equal(player.controls, true);
+  assert.equal(player.playsInline, true);
+  assert.equal(player.preload, "metadata");
+  assert.equal(player.src, "https://example.test/video");
+  assert.equal(bubble.children[1].hidden, true);
+});
+
 test("photo viewer reports an expired link refresh failure", async () => {
   const app = createApp();
   let fails = false;
@@ -965,6 +982,17 @@ test("attachments reject unsupported, empty and oversized files", () => {
   assert.equal(app.state.pendingAttachment, null);
 });
 
+test("video attachments accept supported types up to 50 MB", () => {
+  const app = createApp();
+  const video = { type: "video/mp4", size: 50 * 1024 * 1024 };
+  app.setAttachment(video, "video");
+  assert.equal(app.state.pendingAttachment.kind, "video");
+  assert.equal(app.state.pendingAttachment.mime, "video/mp4");
+  assert.throws(() => app.setAttachment({ type: "video/quicktime", size: 1 }, "video"), /desteklenmiyor/);
+  app.clearAttachment();
+  assert.throws(() => app.setAttachment({ type: "video/mp4", size: 50 * 1024 * 1024 + 1 }, "video"), /50 MB/);
+});
+
 test("gallery and camera selections use the same attachment preview and can be cleared", () => {
   for (const [button, input] of [["#photo-button", "#photo-input"], ["#camera-button", "#camera-input"]]) {
     const app = createApp();
@@ -981,6 +1009,21 @@ test("gallery and camera selections use the same attachment preview and can be c
     app.clearAttachment();
     assert.equal(app.element(input).value, "");
   }
+});
+
+test("video camera and gallery selections create video attachments", () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.element("#video-button").click();
+  app.element("#video-input").files = [new Blob(["clip"], { type: "video/webm" })];
+  app.element("#video-input").listeners.change({ currentTarget: app.element("#video-input") });
+  assert.equal(app.state.pendingAttachment.kind, "video");
+  assert.equal(app.state.pendingAttachment.mime, "video/webm");
+  app.clearAttachment();
+  app.element("#photo-button").click();
+  app.element("#photo-input").files = [new Blob(["clip"], { type: "video/mp4" })];
+  app.element("#photo-input").listeners.change({ currentTarget: app.element("#photo-input") });
+  assert.equal(app.state.pendingAttachment.kind, "video");
 });
 
 test("photo pickers prevent replacement and discard a photo when the conversation changes", () => {
@@ -1100,6 +1143,30 @@ test("media upload creates a message scoped to the sender and room", async () =>
   assert.equal(calls[1].message_kind, "image");
   assert.equal(calls[1].attachment_path, calls[0].path);
   assert.equal(calls[1].body, "Fotoğraf");
+});
+
+test("video upload creates a video message", async () => {
+  const app = createApp();
+  const calls = [];
+  setupRoom(app, async () => ({ error: null }));
+  app.state.client.storage = {
+    from: () => ({ upload: async (path, blob, options) => {
+      calls.push({ path, type: options.contentType });
+      return { error: null };
+    } })
+  };
+  app.state.client.from = (table) => ({
+    async insert(message) { calls.push({ table, ...message }); return { error: null }; }
+  });
+  await app.sendMessage("", {
+    blob: new Blob(["clip"], { type: "video/mp4" }),
+    kind: "video",
+    mime: "video/mp4"
+  });
+  assert.equal(calls[0].type, "video/mp4");
+  assert.equal(calls[1].message_kind, "video");
+  assert.equal(calls[1].attachment_mime, "video/mp4");
+  assert.equal(calls[1].body, "Video");
 });
 
 test("failed uploads do not create a message", async () => {

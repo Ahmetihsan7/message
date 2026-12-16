@@ -6,8 +6,10 @@ const ROOM_APPEARANCE_KEY = "yanyana.room-appearance";
 const USERNAME_PATTERN = /^[a-z0-9_]{3,24}$/;
 const MEDIA_BUCKET = "yanyana-chat-media";
 const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 const MAX_RECORDING_SECONDS = 120;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/3gpp"]);
 const AUDIO_TYPES = new Set(["audio/webm", "audio/ogg", "audio/mp4"]);
 const BACKGROUNDS = new Set(["#fdfdff", "#f3edff", "#e7f5ef", "#eaf3ff", "#fff1ed", "#fff7df"]);
 const FONT_FAMILIES = {
@@ -839,23 +841,33 @@ function clearAttachment() {
   document.querySelector("#edit-photo").hidden = true;
   document.querySelector("#photo-input").value = "";
   document.querySelector("#camera-input").value = "";
+  document.querySelector("#video-input").value = "";
   scheduleDeferredUpdate();
 }
 
 function setAttachment(blob, kind, replace = false) {
   const mime = blob.type.split(";")[0].toLowerCase();
-  const allowed = kind === "image" ? IMAGE_TYPES : AUDIO_TYPES;
+  const allowed = kind === "image" ? IMAGE_TYPES : kind === "video" ? VIDEO_TYPES : AUDIO_TYPES;
   if (!allowed.has(mime)) throw new Error("Bu dosya türü desteklenmiyor.");
-  if (!blob.size || blob.size > MAX_MEDIA_BYTES) {
+  const maxBytes = kind === "video" ? MAX_VIDEO_BYTES : MAX_MEDIA_BYTES;
+  if (!blob.size) throw new Error("Dosya boş olamaz.");
+  if (blob.size > maxBytes) {
+    if (kind === "video") throw new Error("Video 50 MB boyutunu geçemez.");
     throw new Error("Dosya boş olamaz veya 10 MB boyutunu geçemez.");
   }
   if (state.pendingAttachment && !replace) throw new Error("Yeni dosya eklemeden önce mevcut eki kaldırın.");
   const previewUrl = URL.createObjectURL(blob);
   if (state.pendingAttachment?.previewUrl) URL.revokeObjectURL(state.pendingAttachment.previewUrl);
   state.pendingAttachment = { blob, kind, mime, previewUrl };
-  const preview = document.createElement(kind === "image" ? "img" : "audio");
+  const preview = document.createElement(kind === "image" ? "img" : kind === "video" ? "video" : "audio");
   preview.src = previewUrl;
   if (kind === "image") preview.alt = "Gönderilecek fotoğraf";
+  else if (kind === "video") {
+    preview.controls = true;
+    preview.playsInline = true;
+    preview.preload = "metadata";
+    preview.setAttribute("aria-label", "Gönderilecek video");
+  }
   else {
     preview.controls = true;
     preview.setAttribute("aria-label", "Gönderilecek ses kaydı");
@@ -1224,10 +1236,12 @@ function addMediaToBubble(bubble, message) {
   status.className = "media-error";
   status.textContent = "Dosya yükleniyor…";
   bubble.append(status);
-  const media = document.createElement(message.message_kind === "image" ? "img" : "audio");
+  const isImage = message.message_kind === "image";
+  const isVideo = message.message_kind === "video";
+  const media = document.createElement(isImage ? "img" : isVideo ? "video" : "audio");
   media.className = "message-media";
   let content = media;
-  if (message.message_kind === "image") {
+  if (isImage) {
     media.alt = "Sohbette paylaşılan fotoğraf";
     media.loading = "lazy";
     const openPhoto = document.createElement("button");
@@ -1248,6 +1262,10 @@ function addMediaToBubble(bubble, message) {
       }
     });
     content = openPhoto;
+  } else if (isVideo) {
+    media.controls = true;
+    media.playsInline = true;
+    media.preload = "metadata";
   } else {
     media.preload = "metadata";
     media.hidden = true;
@@ -1318,7 +1336,7 @@ function addMediaToBubble(bubble, message) {
 
 function messageSummary(message) {
   if (!message) return "Mesaj bulunamadı";
-  return message.body || (message.message_kind === "image" ? "Fotoğraf" : "Ses kaydı");
+  return message.body || (message.message_kind === "image" ? "Fotoğraf" : message.message_kind === "video" ? "Video" : "Ses kaydı");
 }
 
 function messageAuthor(message) {
@@ -1428,7 +1446,10 @@ function applyMessageUpdate(update) {
     if (element.dataset.messageId !== update.id) return;
     const body = element.querySelector(".message-body");
     body.textContent = update.body;
-    body.hidden = update.message_kind === "audio" && update.attachment_path && update.body === "Ses kaydı";
+    body.hidden = update.attachment_path && (
+      (update.message_kind === "audio" && update.body === "Ses kaydı")
+      || (update.message_kind === "video" && update.body === "Video")
+    );
     element.querySelector(".edited-label").hidden = !update.edited_at;
   });
   document.querySelectorAll("#messages .reply-quote").forEach((quote) => {
@@ -1631,17 +1652,20 @@ function buildMessageElement(message) {
   addReplyGesture(bubble, message);
   if (message.sender_id === state.user.id) {
     bubble.addEventListener("click", (event) => {
-      if (event.target.closest("button, audio, a") || Date.now() - Number(bubble.dataset.replySwipedAt || 0) < 700) return;
+      if (event.target.closest("button, audio, video, a") || Date.now() - Number(bubble.dataset.replySwipedAt || 0) < 700) return;
       startMessageEdit(message);
     });
   }
-  if ((message.message_kind === "image" || message.message_kind === "audio") && message.attachment_path) {
+  if (["image", "video", "audio"].includes(message.message_kind) && message.attachment_path) {
     addMediaToBubble(bubble, message);
   }
   const body = document.createElement("span");
   body.className = "message-body";
   body.textContent = message.body;
-  body.hidden = message.message_kind === "audio" && message.attachment_path && message.body === "Ses kaydı";
+  body.hidden = message.attachment_path && (
+    (message.message_kind === "audio" && message.body === "Ses kaydı")
+    || (message.message_kind === "video" && message.body === "Video")
+  );
   bubble.append(body);
   const time = document.createElement("time");
   time.className = "message-time";
@@ -1828,7 +1852,7 @@ async function sendMessage(body, attachment, replyToId = null) {
   const message = {
     room_id: roomId,
     sender_id: userId,
-    body: body || (attachment?.kind === "image" ? "Fotoğraf" : "Ses kaydı")
+    body: body || (attachment?.kind === "image" ? "Fotoğraf" : attachment?.kind === "video" ? "Video" : "Ses kaydı")
   };
   if (replyToId) message.reply_to_id = replyToId;
   if (attachment) {
@@ -2261,7 +2285,7 @@ function openPhotoPicker(selector) {
     return;
   }
   if (state.pendingAttachment) {
-    showNotice("chat-error", "Yeni fotoğraf seçmeden önce mevcut eki kaldırın.");
+    showNotice("chat-error", "Yeni dosya seçmeden önce mevcut eki kaldırın.");
     return;
   }
   const input = document.querySelector(selector);
@@ -2269,18 +2293,19 @@ function openPhotoPicker(selector) {
   input.click();
 }
 
-function handlePhotoSelection(event) {
+function handleAttachmentSelection(event) {
   const input = event.currentTarget;
   const file = input.files[0];
   if (!file) return;
   clearNotice("chat-error");
   if (input.dataset.roomId !== state.currentRoom?.id) {
     input.value = "";
-    showNotice("chat-error", "Sohbet değiştiği için fotoğraf eklenmedi. Lütfen yeniden seçin.");
+    showNotice("chat-error", "Sohbet değiştiği için dosya eklenmedi. Lütfen yeniden seçin.");
     return;
   }
   try {
-    setAttachment(file, "image");
+    const mime = file.type.split(";")[0].toLowerCase();
+    setAttachment(file, VIDEO_TYPES.has(mime) ? "video" : "image");
   } catch (error) {
     input.value = "";
     showNotice("chat-error", displayError(error));
@@ -2289,8 +2314,10 @@ function handlePhotoSelection(event) {
 
 document.querySelector("#photo-button").addEventListener("click", () => openPhotoPicker("#photo-input"));
 document.querySelector("#camera-button").addEventListener("click", () => openPhotoPicker("#camera-input"));
-document.querySelector("#photo-input").addEventListener("change", handlePhotoSelection);
-document.querySelector("#camera-input").addEventListener("change", handlePhotoSelection);
+document.querySelector("#video-button").addEventListener("click", () => openPhotoPicker("#video-input"));
+document.querySelector("#photo-input").addEventListener("change", handleAttachmentSelection);
+document.querySelector("#camera-input").addEventListener("change", handleAttachmentSelection);
+document.querySelector("#video-input").addEventListener("change", handleAttachmentSelection);
 
 document.querySelector("#cancel-reply").addEventListener("click", clearReplyTarget);
 document.querySelector("#close-reaction-picker").addEventListener("click", closeReactionPicker);
@@ -2343,7 +2370,7 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
     return;
   }
   if (!body && !state.pendingAttachment) {
-    showNotice("chat-error", "Bir mesaj yazın veya fotoğraf ya da ses kaydı ekleyin.");
+    showNotice("chat-error", "Bir mesaj yazın veya fotoğraf, video ya da ses kaydı ekleyin.");
     return;
   }
   const button = form.querySelector('button[type="submit"]');
@@ -2354,6 +2381,7 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
   document.querySelector("#cancel-reply").disabled = true;
   document.querySelector("#photo-button").disabled = true;
   document.querySelector("#camera-button").disabled = true;
+  document.querySelector("#video-button").disabled = true;
   document.querySelector("#record-button").disabled = true;
   document.querySelector("#remove-attachment").disabled = true;
   document.querySelector("#edit-photo").disabled = true;
@@ -2376,6 +2404,7 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
     document.querySelector("#cancel-reply").disabled = false;
     document.querySelector("#photo-button").disabled = false;
     document.querySelector("#camera-button").disabled = false;
+    document.querySelector("#video-button").disabled = false;
     document.querySelector("#record-button").disabled = false;
     document.querySelector("#remove-attachment").disabled = false;
     document.querySelector("#edit-photo").disabled = false;
