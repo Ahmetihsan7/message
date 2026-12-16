@@ -1757,8 +1757,7 @@ document.querySelector("#edit-message-dialog").addEventListener("cancel", (event
 document.querySelector("#edit-message-dialog").addEventListener("close", () => {
   state.editTarget = null;
 });
-document.querySelector("#edit-message-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
+document.querySelector("#edit-message-save").addEventListener("click", async () => {
   const target = state.editTarget;
   if (!target || state.editSaving || state.currentRoom?.id !== target.roomId) return;
   const input = document.querySelector("#edit-message-input");

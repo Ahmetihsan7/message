@@ -148,9 +148,11 @@ test("message search escapes LIKE wildcards and pages all room results in chrono
   assert.equal(matches[500].id, "message-500");
 });
 
-test("message edit form disables autocomplete and conversation search controls are present", () => {
+test("message editing does not submit a form and conversation search controls are present", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
-  assert.match(html, /<form id="edit-message-form" autocomplete="off">/);
+  const dialog = html.match(/<dialog id="edit-message-dialog"[\s\S]*?<\/dialog>/)[0];
+  assert.doesNotMatch(dialog, /<form\b/i);
+  assert.match(dialog, /<button id="edit-message-save"[^>]*type="button"/);
   assert.match(html, /<textarea id="edit-message-input" name="edited-message" autocomplete="off"/);
   assert.match(html, /id="message-search-button"/);
   assert.match(html, /id="message-search-input"/);
@@ -301,8 +303,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v33"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v34"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "yanyana-shell-v34", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -330,7 +332,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -741,7 +743,7 @@ test("only the sender can open editing and saved edits update the message", asyn
   app.startMessageEdit(original);
   assert.equal(app.element("#edit-message-dialog").open, true);
   app.element("#edit-message-input").value = "Merhaba";
-  await app.element("#edit-message-form").listeners.submit({ preventDefault() {} });
+  await app.element("#edit-message-save").click();
   assert.equal(calls[0].name, "edit_message");
   assert.equal(calls[0].args.p_original_body, "Merhba");
   assert.equal(calls[0].args.p_expected_edited_at, null);
@@ -758,11 +760,23 @@ test("failed or conflicting edits retain the draft and show an error", async () 
   const original = { id: "m1", sender_id: "sender", body: "Eski", edited_at: null };
   app.startMessageEdit(original);
   app.element("#edit-message-input").value = "Yeni";
-  await app.element("#edit-message-form").listeners.submit({ preventDefault() {} });
+  await app.element("#edit-message-save").click();
   assert.equal(app.element("#edit-message-dialog").open, true);
   assert.equal(app.element("#edit-message-input").value, "Yeni");
   assert.match(app.element("#edit-message-error").textContent, /başka bir cihazda/);
   assert.equal(original.body, "Eski");
+});
+
+test("saving an empty edited message shows an error without sending it", async () => {
+  const app = createApp();
+  let calls = 0;
+  setupRoom(app, async () => { calls++; return { error: null }; });
+  app.startMessageEdit({ id: "m1", sender_id: "sender", body: "Eski", edited_at: null });
+  app.element("#edit-message-input").value = "  ";
+  await app.element("#edit-message-save").click();
+  assert.equal(calls, 0);
+  assert.equal(app.element("#edit-message-dialog").open, true);
+  assert.match(app.element("#edit-message-error").textContent, /boş olamaz/);
 });
 
 test("realtime edits update the correct room and do not replace newer edits", () => {
