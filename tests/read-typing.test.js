@@ -45,6 +45,7 @@ function createApp(serviceWorker = null) {
   }
   const document = {
     visibilityState: "visible",
+    listeners: {},
     documentElement: makeElement(),
     createElement(tag) {
       const item = makeElement();
@@ -60,9 +61,9 @@ function createApp(serviceWorker = null) {
     body: makeElement(),
     querySelector: element,
     querySelectorAll() { return []; },
-    addEventListener() {}
+    addEventListener(type, callback) { this.listeners[type] = callback; }
   };
-  const window = { setTimeout, clearTimeout, setInterval, clearInterval, addEventListener() {}, matchMedia: (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" }), location: { reload() {} } };
+  const window = { setTimeout, clearTimeout, setInterval, clearInterval, listeners: {}, addEventListener(type, callback) { this.listeners[type] = callback; }, matchMedia: (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" }), location: { reload() {} } };
   const storage = new Map();
   class TestUrl extends URL {}
   TestUrl.createObjectURL = () => "blob:test";
@@ -73,6 +74,7 @@ function createApp(serviceWorker = null) {
   }
   const context = vm.createContext({
     window, document, navigator: serviceWorker ? { serviceWorker } : {}, console, URL: TestUrl, Blob, Image: TestImage, Intl, atob, setTimeout, clearTimeout,
+    IntersectionObserver: class { observe() {} disconnect() {} },
     localStorage: {
       getItem(key) { return storage.has(key) ? storage.get(key) : null; },
       setItem(key, value) { storage.set(key, value); },
@@ -91,7 +93,8 @@ function createApp(serviceWorker = null) {
     selectPhotoEmoji, startApp, showView, openRoom, loadRoomAppearance, saveRoomColor, colorText, saveMediaToGallery,
     saveProfile, updateProfileHeader, searchUsers, messageAuthor, chooseAvatarPreset, uploadProfileAvatar,
     loadAppearance, bootApp, checkUpdatesOnResume, scheduleDeferredUpdate,
-    escapeMessageSearchTerm, fetchMessageSearchMatches, searchMessages, navigateToMessageSearchResult
+    escapeMessageSearchTerm, fetchMessageSearchMatches, searchMessages, navigateToMessageSearchResult,
+    subscribeToInbox, refreshOpenRoomMessages, loadConversations
   };`, context);
   return { ...context.testApi, document, element, context, createdElements };
 }
@@ -346,8 +349,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v35"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "yanyana-shell-v34", "yanyana-shell-v35", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v36"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "yanyana-shell-v34", "yanyana-shell-v35", "yanyana-shell-v36", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -375,7 +378,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "yanyana-shell-v34"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "yanyana-shell-v32", "yanyana-shell-v33", "yanyana-shell-v34", "yanyana-shell-v35"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -657,6 +660,139 @@ test("failed read receipt remains queued and surfaces an error", async () => {
   await app.flushReadReceipts("room");
   assert.equal(app.state.pendingReads.has("m1"), true);
   assert.match(app.element("#chat-error").textContent, /network error/);
+});
+
+test("realtime reconnection clears only its own warning and refreshes conversations", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.state.currentRoom = null;
+  app.element("#home-error").textContent = "Başka bir hata";
+  app.element("#home-error").hidden = false;
+  let statusChanged;
+  let loads = 0;
+  const channel = {
+    on() { return this; },
+    subscribe(callback) { statusChanged = callback; return this; }
+  };
+  app.state.client.channel = () => channel;
+  app.state.client.from = () => ({
+    select() { return this; },
+    async eq() { loads++; return { data: [], error: null }; }
+  });
+  app.subscribeToInbox();
+  statusChanged("SUBSCRIBED");
+  statusChanged("CHANNEL_ERROR");
+  assert.equal(app.element("#home-connection").hidden, false);
+  assert.match(app.element("#chat-connection").textContent, /Yeniden bağlanılıyor/);
+  statusChanged("SUBSCRIBED");
+  await new Promise(setImmediate);
+  assert.equal(app.element("#home-connection").hidden, true);
+  assert.equal(app.element("#chat-connection").hidden, true);
+  assert.equal(app.element("#home-error").textContent, "Başka bir hata");
+  assert.equal(app.element("#home-error").hidden, false);
+  assert.equal(loads, 1);
+});
+
+test("a permanently closed channel is replaced, and its old callbacks are ignored", () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.state.currentRoom = null;
+  const callbacks = [];
+  let retry;
+  app.context.window.setTimeout = (callback) => { retry = callback; return 1; };
+  app.state.client.channel = () => ({
+    on() { return this; },
+    subscribe(callback) { callbacks.push(callback); return this; }
+  });
+  app.subscribeToInbox();
+  callbacks[0]("CLOSED");
+  assert.equal(app.element("#home-connection").hidden, false);
+  retry();
+  assert.equal(callbacks.length, 2);
+  callbacks[0]("SUBSCRIBED");
+  assert.equal(app.element("#home-connection").hidden, false);
+  app.state.user = null;
+  callbacks[1]("SUBSCRIBED");
+  assert.equal(app.element("#home-connection").hidden, false);
+});
+
+test("reconnection waits until the app is visible to refresh conversations", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.state.currentRoom = null;
+  app.document.visibilityState = "hidden";
+  let statusChanged;
+  let loads = 0;
+  app.state.client.channel = () => ({
+    on() { return this; },
+    subscribe(callback) { statusChanged = callback; return this; }
+  });
+  app.state.client.from = () => ({
+    select() { return this; },
+    async eq() { loads++; return { data: [], error: null }; }
+  });
+  app.subscribeToInbox();
+  statusChanged("CHANNEL_ERROR");
+  statusChanged("SUBSCRIBED");
+  assert.equal(loads, 0);
+  app.document.visibilityState = "visible";
+  app.document.listeners.visibilitychange();
+  await new Promise(setImmediate);
+  assert.equal(loads, 1);
+});
+
+test("returning to the app reloads missed messages without discarding a draft", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  app.element("#message-input").value = "Gönderilmemiş taslak";
+  const missed = {
+    id: "missed", room_id: "room", sender_id: "friend", body: "Merhaba",
+    created_at: "2026-01-02T00:00:00Z", message_kind: "text", edited_at: null
+  };
+  let messageLoads = 0;
+  app.state.client.from = (table) => ({
+    select() { return this; },
+    eq() { return this; },
+    order() { return this; },
+    async limit() { messageLoads++; return { data: [missed], error: null }; },
+    async range() { return { data: [], error: null }; },
+    then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); }
+  });
+  app.document.listeners.visibilitychange();
+  await new Promise(setImmediate);
+  assert.equal(messageLoads, 1);
+  assert.equal(app.state.messages[0].id, "missed");
+  assert.equal(app.element("#message-input").value, "Gönderilmemiş taslak");
+});
+
+test("room refresh ignores stale replies after changing conversations", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  let finish;
+  app.state.client.from = () => ({
+    select() { return this; },
+    eq() { return this; },
+    order() { return this; },
+    limit() { return new Promise((resolve) => { finish = resolve; }); }
+  });
+  const refresh = app.refreshOpenRoomMessages("room", "sender", 0);
+  app.state.currentRoom = { id: "other" };
+  finish({ data: [{ id: "old-room-message" }], error: null });
+  await refresh;
+  assert.equal(app.state.messages.length, 0);
+});
+
+test("failed conversation refresh keeps the existing list", async () => {
+  const app = createApp();
+  setupRoom(app, async () => ({ error: null }));
+  let cleared = false;
+  app.element("#conversation-list").replaceChildren = () => { cleared = true; };
+  app.state.client.from = () => ({
+    select() { return this; },
+    async eq() { return { data: null, error: new Error("offline") }; }
+  });
+  await assert.rejects(app.loadConversations(), /offline/);
+  assert.equal(cleared, false);
 });
 
 test("typing sends start and stop to the current room, throttling repeated input", async () => {

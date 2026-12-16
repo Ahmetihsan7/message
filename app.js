@@ -138,6 +138,9 @@ const state = {
   isSending: false,
   avatarSaving: false,
   inboxSubscription: null,
+  inboxDisconnected: false,
+  inboxSyncSequence: 0,
+  conversationLoadSequence: 0,
   selectedUsers: new Map(),
   groupMode: false,
   searchTimer: null,
@@ -679,16 +682,18 @@ async function openReferralChat() {
 
 async function loadConversations() {
   if (!state.user || !state.client) return;
+  const userId = state.user.id;
+  const sequence = ++state.conversationLoadSequence;
   const list = document.querySelector("#conversation-list");
-  list.replaceChildren();
-  document.querySelector("#empty-conversations").hidden = true;
 
   const { data: memberships, error: membershipsError } = await state.client
     .from("room_members")
     .select("room_id")
-    .eq("user_id", state.user.id);
+    .eq("user_id", userId);
+  if (state.user?.id !== userId || sequence !== state.conversationLoadSequence) return;
   if (membershipsError) throw membershipsError;
   if (!memberships.length) {
+    list.replaceChildren();
     document.querySelector("#empty-conversations").hidden = false;
     return;
   }
@@ -699,9 +704,12 @@ async function loadConversations() {
     state.client.from("room_members").select("room_id, user_id, display_name, avatar_preset, avatar_path").in("room_id", roomIds),
     state.client.from("messages").select("room_id, body, created_at").in("room_id", roomIds).order("created_at", { ascending: false }).limit(500)
   ]);
+  if (state.user?.id !== userId || sequence !== state.conversationLoadSequence) return;
   if (roomsResult.error) throw roomsResult.error;
   if (membersResult.error) throw membersResult.error;
   if (messagesResult.error) throw messagesResult.error;
+  list.replaceChildren();
+  document.querySelector("#empty-conversations").hidden = true;
 
   const membersByRoom = new Map();
   membersResult.data.forEach((member) => {
@@ -711,25 +719,6 @@ async function loadConversations() {
   const latestMessageByRoom = new Map();
   messagesResult.data.forEach((message) => {
     if (!latestMessageByRoom.has(message.room_id)) latestMessageByRoom.set(message.room_id, message);
-  });
-
-  document.querySelector("#join-by-code-button").addEventListener("click", () => {
-    const form = document.querySelector("#join-code-form");
-    form.hidden = !form.hidden;
-    if (!form.hidden) document.querySelector("#invite-code").focus();
-  });
-
-  document.querySelector("#join-code-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    setBusy(form, true, "Katılınıyor…");
-    try {
-      await joinGroup(document.querySelector("#invite-code").value);
-    } catch (error) {
-      showNotice("home-error", displayError(error));
-    } finally {
-      setBusy(form, false);
-    }
   });
 
   roomsResult.data.sort((a, b) => {
@@ -2401,10 +2390,103 @@ async function sendMessage(body, attachment, replyToId = null) {
   }
 }
 
+function updateInboxConnectionNotice() {
+  for (const id of ["home-connection", "chat-connection"]) {
+    const notice = document.querySelector(`#${id}`);
+    notice.hidden = !state.inboxDisconnected;
+    notice.textContent = state.inboxDisconnected ? "Canlı bağlantı kesildi. Yeniden bağlanılıyor…" : "";
+  }
+}
+
+async function refreshOpenRoomMessages(roomId, userId, sequence) {
+  const { data, error } = await state.client.from("messages")
+    .select("id, room_id, sender_id, body, created_at, message_kind, attachment_path, attachment_mime, reply_to_id, edited_at")
+    .eq("room_id", roomId)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (state.user?.id !== userId || state.currentRoom?.id !== roomId
+      || sequence !== state.inboxSyncSequence) return;
+  if (error) throw error;
+
+  const newMessages = [];
+  let edited = false;
+  for (const message of data) {
+    const existing = state.messages.find((item) => item.id === message.id);
+    if (!existing) {
+      const pending = state.pendingMessageUpdates.get(message.id);
+      if (pending && (!message.edited_at || Date.parse(pending.edited_at) >= Date.parse(message.edited_at))) {
+        Object.assign(message, pending);
+      }
+      state.pendingMessageUpdates.delete(message.id);
+      state.messages.push(message);
+      newMessages.push(message);
+    } else if (message.edited_at && (!existing.edited_at
+        || Date.parse(message.edited_at) > Date.parse(existing.edited_at))) {
+      applyMessageUpdate(message);
+      edited = true;
+    }
+  }
+  if (!newMessages.length) {
+    if (edited && state.messageSearchQuery) scheduleMessageSearch();
+    return;
+  }
+  state.messages.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  const container = document.querySelector("#messages");
+  const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 100;
+  const previousScrollTop = container.scrollTop;
+  const newIds = new Set(newMessages.map((message) => message.id));
+  const tail = state.messages.slice(-newMessages.length);
+  if (tail.every((message) => newIds.has(message.id))) {
+    tail.forEach(appendNewMessage);
+  } else {
+    renderMessages();
+    if (!atBottom) container.scrollTop = previousScrollTop;
+  }
+  if (state.messageSearchQuery) scheduleMessageSearch();
+  await loadReplyMessages(roomId, newMessages);
+}
+
+function refreshInboxData() {
+  if (!state.user || !state.client || views.home.hidden || document.visibilityState !== "visible") return;
+  const userId = state.user.id;
+  const roomId = state.currentRoom?.id;
+  const sequence = ++state.inboxSyncSequence;
+  loadConversations().then(() => {
+    const notice = document.querySelector("#home-error");
+    if (state.user?.id === userId && sequence === state.inboxSyncSequence
+        && notice.textContent.startsWith("Sohbetler yenilenemedi:")) clearNotice("home-error");
+  }).catch((error) => {
+    if (state.user?.id === userId && sequence === state.inboxSyncSequence) {
+      showNotice("home-error", `Sohbetler yenilenemedi: ${displayError(error)}`);
+    }
+  });
+  if (roomId) {
+    refreshOpenRoomMessages(roomId, userId, sequence).then(() => {
+      const notice = document.querySelector("#chat-error");
+      if (state.user?.id === userId && state.currentRoom?.id === roomId
+          && sequence === state.inboxSyncSequence
+          && notice.textContent.startsWith("Mesajlar yenilenemedi:")) clearNotice("chat-error");
+    }).catch((error) => {
+      if (state.user?.id === userId && state.currentRoom?.id === roomId
+          && sequence === state.inboxSyncSequence) {
+        showNotice("chat-error", `Mesajlar yenilenemedi: ${displayError(error)}`);
+      }
+    });
+    loadReadReceipts(roomId).catch((error) => {
+      if (state.currentRoom?.id === roomId) showNotice("chat-error", displayError(error));
+    });
+    loadReactions(roomId).catch((error) => {
+      if (state.currentRoom?.id === roomId) showNotice("chat-error", displayError(error));
+    });
+  }
+}
+
 function subscribeToInbox() {
   if (state.inboxSubscription) state.client.removeChannel(state.inboxSubscription);
-  state.inboxSubscription = state.client
-    .channel(`inbox-${state.user.id}`)
+  const channel = state.client.channel(`inbox-${state.user.id}`);
+  state.inboxSubscription = channel;
+  let subscribed = false;
+  channel
     .on("postgres_changes", {
       event: "UPDATE",
       schema: "public",
@@ -2492,11 +2574,27 @@ function subscribeToInbox() {
       loadConversations().catch((error) => showNotice("home-error", displayError(error)));
     })
     .subscribe((status) => {
-      if (status === "CHANNEL_ERROR") {
-        showNotice(state.currentRoom ? "chat-error" : "home-error", "Canlı bağlantı kurulamadı. İnternetinizi kontrol edin.");
-      } else if (status === "SUBSCRIBED" && state.currentRoom) {
-        loadReadReceipts(state.currentRoom.id).catch((error) => showNotice("chat-error", displayError(error)));
-        loadReactions(state.currentRoom.id).catch((error) => showNotice("chat-error", displayError(error)));
+      if (state.inboxSubscription !== channel || !state.user) return;
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        state.inboxDisconnected = true;
+        updateInboxConnectionNotice();
+        if (status === "CLOSED") {
+          window.setTimeout(() => {
+            if (state.inboxSubscription !== channel || !state.user || !state.inboxDisconnected) return;
+            state.inboxSubscription = null;
+            subscribeToInbox();
+          }, 3000);
+        }
+      } else if (status === "SUBSCRIBED") {
+        const reconnecting = subscribed || state.inboxDisconnected;
+        subscribed = true;
+        state.inboxDisconnected = false;
+        updateInboxConnectionNotice();
+        if (reconnecting) refreshInboxData();
+        if (!reconnecting && state.currentRoom && document.visibilityState === "visible") {
+          loadReadReceipts(state.currentRoom.id).catch((error) => showNotice("chat-error", displayError(error)));
+          loadReactions(state.currentRoom.id).catch((error) => showNotice("chat-error", displayError(error)));
+        }
       }
     });
 }
@@ -2993,6 +3091,7 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     observeVisibleMessages();
+    refreshInboxData();
     if (state.currentRoom && state.pendingReads.size) {
       flushReadReceipts(state.currentRoom.id).catch((error) => showNotice("chat-error", displayError(error)));
     }
@@ -3007,6 +3106,29 @@ document.addEventListener("visibilitychange", () => {
       showNotice("chat-error", "Uygulama arka plana geçtiği için ses kaydı başlatılmadı.");
     }
     if (state.messageObserver) state.messageObserver.disconnect();
+  }
+});
+
+window.addEventListener("online", () => {
+  if (document.visibilityState === "visible") refreshInboxData();
+});
+
+document.querySelector("#join-by-code-button").addEventListener("click", () => {
+  const form = document.querySelector("#join-code-form");
+  form.hidden = !form.hidden;
+  if (!form.hidden) document.querySelector("#invite-code").focus();
+});
+
+document.querySelector("#join-code-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  setBusy(form, true, "Katılınıyor…");
+  try {
+    await joinGroup(document.querySelector("#invite-code").value);
+  } catch (error) {
+    showNotice("home-error", displayError(error));
+  } finally {
+    setBusy(form, false);
   }
 });
 
@@ -3065,7 +3187,12 @@ document.querySelector("#signout-button").addEventListener("click", async () => 
     showNotice("application-error", displayError(error));
     return;
   }
-  if (state.inboxSubscription) await state.client.removeChannel(state.inboxSubscription);
+  const subscription = state.inboxSubscription;
+  state.inboxSubscription = null;
+  state.inboxSyncSequence += 1;
+  state.inboxDisconnected = false;
+  updateInboxConnectionNotice();
+  if (subscription) await state.client.removeChannel(subscription);
   state.user = null;
   state.mediaUrls.clear();
   state.profile = null;
