@@ -259,14 +259,14 @@ alter table public.profiles
   add column if not exists avatar_path text;
 alter table public.profiles drop constraint if exists profiles_avatar_preset_check;
 alter table public.profiles add constraint profiles_avatar_preset_check
-  check (avatar_preset in ('initial', 'smile', 'cool', 'flower', 'cat', 'panda', 'rocket', 'star'));
+  check (avatar_preset in ('initial', 'smile', 'cool', 'flower', 'cat', 'panda', 'rocket', 'star', 'forest', 'lake', 'dog', 'sports', 'classic'));
 
 alter table public.room_members
   add column if not exists avatar_preset text not null default 'initial',
   add column if not exists avatar_path text;
 alter table public.room_members drop constraint if exists room_members_avatar_preset_check;
 alter table public.room_members add constraint room_members_avatar_preset_check
-  check (avatar_preset in ('initial', 'smile', 'cool', 'flower', 'cat', 'panda', 'rocket', 'star'));
+  check (avatar_preset in ('initial', 'smile', 'cool', 'flower', 'cat', 'panda', 'rocket', 'star', 'forest', 'lake', 'dog', 'sports', 'classic'));
 
 update public.room_members rm
 set display_name = p.username,

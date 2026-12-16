@@ -4,7 +4,7 @@ create table if not exists public.profiles (
   user_id uuid primary key references auth.users(id) on delete cascade,
   username text not null,
   display_name text not null,
-  avatar_preset text not null default 'initial' check (avatar_preset in ('initial', 'smile', 'cool', 'flower', 'cat', 'panda', 'rocket', 'star')),
+  avatar_preset text not null default 'initial' check (avatar_preset in ('initial', 'smile', 'cool', 'flower', 'cat', 'panda', 'rocket', 'star', 'forest', 'lake', 'dog', 'sports', 'classic')),
   avatar_path text,
   created_at timestamptz not null default now(),
   constraint profiles_username_format check (username ~ '^[a-z0-9_]{3,24}$'),
@@ -36,7 +36,7 @@ create table if not exists public.room_members (
   room_id uuid not null references public.rooms(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
   display_name text not null check (char_length(btrim(display_name)) between 1 and 32),
-  avatar_preset text not null default 'initial' check (avatar_preset in ('initial', 'smile', 'cool', 'flower', 'cat', 'panda', 'rocket', 'star')),
+  avatar_preset text not null default 'initial' check (avatar_preset in ('initial', 'smile', 'cool', 'flower', 'cat', 'panda', 'rocket', 'star', 'forest', 'lake', 'dog', 'sports', 'classic')),
   avatar_path text,
   joined_at timestamptz not null default now(),
   primary key (room_id, user_id)

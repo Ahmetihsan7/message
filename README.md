@@ -9,7 +9,7 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 ### 1. Supabase projesi
 
 1. [supabase.com](https://supabase.com) üzerinden bir hesap ve yeni proje oluşturun.
-2. Projede **SQL Editor → New query** sayfasını açın. Sırasıyla `supabase.sql`, `kullanici-adi-gorunumu.sql`, `profil-fotografi-guncelleme.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını ayrı sorgularda çalıştırın.
+2. Projede **SQL Editor → New query** sayfasını açın. Sırasıyla `supabase.sql`, `kullanici-adi-gorunumu.sql`, `profil-fotografi-guncelleme.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql`, `mesaj-duzenleme-guncelleme.sql` ve `avatar-fotograflari-kisit-guncelleme.sql` dosyalarını ayrı sorgularda çalıştırın.
 3. **Authentication → Providers** bölümünde **Email** sağlayıcısının etkin olduğunu doğrulayın. E-posta doğrulaması açıksa yeni kullanıcıların gelen bağlantıya tıklaması gerekir.
 4. **Authentication → URL Configuration** bölümünde yayınladığınız HTTPS adresini **Site URL** ve izin verilen yönlendirme adreslerine ekleyin.
 5. **Project Settings → API** sayfasından **Project URL** ve **Publishable key** (eski arayüzde `anon`/`anon public`) bilgilerini alın. `service_role` veya `secret` anahtarlarını kullanmayın ya da paylaşmayın.
@@ -52,7 +52,7 @@ Uygulama APK değildir; Android Chrome'dan kurulabilen bir PWA'dır. Arkadaşın
 
 ## Mevcut uygulamayı güncelleme
 
-1. Supabase SQL Editor'de `kullanici-adi-gorunumu.sql`, `profil-fotografi-guncelleme.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql` ve `mesaj-duzenleme-guncelleme.sql` dosyalarını sırasıyla çalıştırın. Kullanıcı adı güncellemesi mevcut sohbet adlarını da eşitler; profil fotoğrafı güncellemesi avatar seçeneklerini ve depolamayı ekler; medya güncellemesi video mesajlarını ve en fazla 50 MB dosya yüklemesini etkinleştirir. Daha önce uygulanmışlarsa tekrar çalıştırılabilir. Bildirimler için yukarıdaki Edge Function kurulumu da gereklidir.
+1. Supabase SQL Editor'de `kullanici-adi-gorunumu.sql`, `profil-fotografi-guncelleme.sql`, `okundu-yaziyor-guncelleme.sql`, `medya-guncelleme.sql`, `yanit-tepki-guncelleme.sql`, `bildirim-guncelleme.sql`, `mesaj-duzenleme-guncelleme.sql` ve son olarak `avatar-fotograflari-kisit-guncelleme.sql` dosyalarını sırasıyla çalıştırın. Son migration, eski avatar kısıtlamasını fotoğraf seçeneklerine izin verecek şekilde günceller ve yeniden çalıştırılabilir. Kullanıcı adı güncellemesi mevcut sohbet adlarını da eşitler; profil fotoğrafı güncellemesi avatar seçeneklerini ve depolamayı ekler; medya güncellemesi video mesajlarını ve en fazla 50 MB dosya yüklemesini etkinleştirir. Bildirimler için yukarıdaki Edge Function kurulumu da gereklidir.
 2. Güncellenmiş uygulama dosyalarını Vercel'e bağlı GitHub deposuna gönderin. Vercel yeni sürümü otomatik yayınlar.
 3. Uygulama açılışta yeni sürümü kontrol eder. Yeni sürüm hazırsa **Güncelle** düğmesine basın; uygulama yeniden açılır. İnternet veya indirme hatasında bağlantıyı kontrol edip **Tekrar dene** seçeneğini kullanın. Uygulama arka plandan döndüğünde de güncellemeleri kontrol eder; gönderilmemiş taslak veya devam eden işlem varsa güncellemeyi bunlar tamamlanana kadar erteler.
 

@@ -193,6 +193,9 @@ function displayError(error) {
   if (normalized.includes("username") || normalized.includes("profiles_username")) {
     return "Bu kullanıcı adı alınmış veya biçimi hatalı. Başka bir kullanıcı adı deneyin.";
   }
+  if (normalized.includes("profiles_avatar_preset_check") || normalized.includes("room_members_avatar_preset_check")) {
+    return "Profil fotoğrafı seçenekleri veritabanında güncel değil. Supabase SQL Editor'de avatar-fotograflari-kisit-guncelleme.sql dosyasını çalıştırıp tekrar deneyin.";
+  }
   if (normalized.includes("invalid login credentials")) {
     return "E-posta veya şifre hatalı.";
   }

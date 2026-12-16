@@ -83,7 +83,7 @@ function createApp(serviceWorker = null) {
   const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8")
     .replace(/^bootApp\(\);$/m, "");
   vm.runInContext(`${source}\nthis.testApi = {
-    state, views, AVATAR_PRESETS, CHAT_EMOJI_CATEGORIES, renderChatEmojiPicker, insertChatEmoji, isReadByAll, addReadReceipt, queueReadReceipt,
+    state, views, AVATAR_PRESETS, CHAT_EMOJI_CATEGORIES, displayError, renderChatEmojiPicker, insertChatEmoji, isReadByAll, addReadReceipt, queueReadReceipt,
     flushReadReceipts, noteTyping, stopTyping, applyAppearance,
     setAttachment, clearAttachment, sendMessage, startRecording, addMediaToBubble,
     addReplyGesture, setReaction, applyReaction, loadReactions, loadReplyMessages, isSingleEmoji, selectReply,
@@ -225,8 +225,8 @@ test("service worker waits for approval and serves the installed shell from its 
     async match(url) { requested.push(url); return url.endsWith("app.js") ? "cached app" : undefined; }
   };
   const caches = {
-    async open(name) { assert.equal(name, "yanyana-shell-v30"); return cache; },
-    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "unrelated-cache"]; },
+    async open(name) { assert.equal(name, "yanyana-shell-v31"); return cache; },
+    async keys() { return ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30", "yanyana-shell-v31", "unrelated-cache"]; },
     async delete(key) { keysDeleted.push(key); }
   };
   const self = {
@@ -254,7 +254,7 @@ test("service worker waits for approval and serves the installed shell from its 
   assert.equal(skips, 1);
   listeners.activate({ waitUntil(promise) { pending = promise; } });
   await pending;
-  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29"]);
+  assert.deepEqual(keysDeleted, ["yanyana-shell-v20", "yanyana-shell-v21", "yanyana-shell-v22", "yanyana-shell-v23", "yanyana-shell-v24", "yanyana-shell-v25", "yanyana-shell-v26", "yanyana-shell-v27", "yanyana-shell-v28", "yanyana-shell-v29", "yanyana-shell-v30"]);
   assert.equal(claimed, 1);
   listeners.fetch({ request: { method: "GET", url: "https://example.test/app.js?v=1" }, respondWith(promise) { pending = promise; } });
   assert.equal(await pending, "cached app");
@@ -429,6 +429,23 @@ test("legacy emoji profile choices now resolve to photographic avatars", () => {
   app.updateProfileHeader();
   assert.equal(app.element("#settings-avatar").dataset.avatarPreset, "lake");
   assert.equal(app.element("#settings-avatar").children[0].src, "./avatars/lake.jpg");
+});
+
+test("avatar database migration allows every photographic preset", () => {
+  const migration = fs.readFileSync(path.join(__dirname, "..", "avatar-fotograflari-kisit-guncelleme.sql"), "utf8");
+  const checks = migration.match(/check \(avatar_preset in \([\s\S]*?\)\)/g);
+  assert.equal(checks.length, 2);
+  for (const check of checks) {
+    for (const preset of ["initial", "forest", "lake", "dog", "cat", "sports", "classic"]) {
+      assert.ok(check.includes(`'${preset}'`));
+    }
+  }
+});
+
+test("avatar constraint errors point to the migration that resolves them", () => {
+  const app = createApp();
+  const message = 'new row for relation "profiles" violates check constraint "profiles_avatar_preset_check"';
+  assert.match(app.displayError({ message }), /avatar-fotograflari-kisit-guncelleme\.sql/);
 });
 
 test("Yanyana emoji combinations insert at the selected message-cursor position", () => {
